@@ -1,0 +1,62 @@
+{
+  "project_info": {
+    "project_number": "719141895446",
+    "project_id": "wishp-app",
+    "storage_bucket": "wishp-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:719141895446:android:3a8d21e24d4bea5677e437",
+        "android_client_info": {
+          "package_name": "app.wisp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "719141895446-o3mj5ojpcr82tkokj6vhudon0vvkkigv.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.wisp",
+            "certificate_hash": "55b12888567ac2fc7d22ad1ef33581b3978b08ac"
+          }
+        },
+        {
+          "client_id": "719141895446-tgt6dltc1i4j25oad9duhfmibhmcte46.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.wisp",
+            "certificate_hash": "368bee9cf13a8c7d2fdf50115014c8651e88a87d"
+          }
+        },
+        {
+          "client_id": "719141895446-sjka1h0sjj3rn8ohat59v3m75b4ldbdu.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBljV5rHUpI-8Ul6bzYwosR9TcezODDPVg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "719141895446-sjka1h0sjj3rn8ohat59v3m75b4ldbdu.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "719141895446-j9rnmheke1uq8asps6epg39r4asdpdm3.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "app.wisp"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app's cream page colour, so the launch window matches the
+         first Flutter frame and there is no white flash before it. -->
+    <color name="wispCream">#FBF3E5</color>
+</resources>

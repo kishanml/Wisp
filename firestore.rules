@@ -1,0 +1,215 @@
+rules_version = '2';
+
+// Wisp — Firestore security rules.
+//
+// Shape of the data (see docs/firestore-model.md):
+//
+//   users/{uid}
+//   groups/{groupId}
+//     sections/{sectionId}
+//     points/{pointId}
+//       comments/{commentId}
+//   invites/{code}
+//   shares/{token}
+//
+// Two things are readable without being a member, and only those two:
+// an invite preview (so somebody can decide whether to join) and a view
+// link's snapshot (so anybody with the link can read the list). Both are
+// keyed by an unguessable string and both can be switched off.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------ helpers
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function groupData(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId)).data;
+    }
+
+    // One document read per call. Rules allow 10 per single-document
+    // request, and every rule below uses at most one.
+    function isMember(groupId) {
+      return signedIn() && uid() in groupData(groupId).memberIds;
+    }
+
+    function isOwner(groupId) {
+      return signedIn() && groupData(groupId).ownerId == uid();
+    }
+
+    // For rules on the group document itself, where `resource` is already
+    // the group and no extra read is needed.
+    function isMemberHere() {
+      return signedIn() && uid() in resource.data.memberIds;
+    }
+
+    function isOwnerHere() {
+      return signedIn() && resource.data.ownerId == uid();
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function onlyChanged(fields) {
+      return changedKeys().hasOnly(fields);
+    }
+
+    // ------------------------------------------------------------- users
+
+    // A profile is the user's own business. Nobody reads anyone else's:
+    // the names and photos shown around the app are denormalised onto
+    // each group's `members` map instead, so there is no directory to
+    // enumerate.
+    match /users/{userId} {
+      allow get: if signedIn() && userId == uid();
+      allow list: if false;
+      allow create, update: if signedIn()
+        && userId == uid()
+        && request.resource.data.keys().hasOnly(['name', 'photoUrl', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------ groups
+
+    match /groups/{groupId} {
+
+      // Reading the list requires the client to query
+      // `where('memberIds', 'array-contains', uid)`. A broader query is
+      // rejected outright rather than filtered.
+      allow read: if isMemberHere();
+
+      allow create: if signedIn()
+        && request.resource.data.ownerId == uid()
+        && request.resource.data.memberIds == [uid()]
+        && request.resource.data.maxPeople >= 2
+        && request.resource.data.maxPeople <= 50;
+
+      allow update: if
+        // The owner may change anything except who owns the group.
+        (isOwnerHere() && request.resource.data.ownerId == resource.data.ownerId)
+
+        // Members keep the two denormalised counters current as they add
+        // and tick points. They may touch nothing else.
+        || (isMemberHere() && onlyChanged(['openCount', 'lastActivity']))
+
+        // A member may remove themselves, and only themselves.
+        || (isMemberHere()
+            && onlyChanged(['memberIds', 'members'])
+            && !(uid() in request.resource.data.memberIds)
+            && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1)
+
+        // Joining. Someone who is not yet in adds exactly themselves,
+        // while the invite is live and there is room. This is the only
+        // write in the app made by a non-member.
+        || (signedIn()
+            && onlyChanged(['memberIds', 'members'])
+            && resource.data.inviteActive == true
+            && !(uid() in resource.data.memberIds)
+            && request.resource.data.memberIds == resource.data.memberIds.concat([uid()])
+            && resource.data.memberIds.size() < resource.data.maxPeople);
+
+      allow delete: if isOwnerHere();
+
+      // --------------------------------------------------------- sections
+
+      // Any member may add, rename, reorder and delete sections — the
+      // board offers those to everyone, not just the owner.
+      match /sections/{sectionId} {
+        allow read: if isMember(groupId);
+        allow create, update, delete: if isMember(groupId);
+      }
+
+      // ----------------------------------------------------------- points
+
+      match /points/{pointId} {
+        allow read: if isMember(groupId);
+
+        // You can only add a point as yourself.
+        allow create: if isMember(groupId)
+          && request.resource.data.createdBy == uid()
+          && request.resource.data.done == false;
+
+        // Anyone in the group may tick, reorder or edit any point, but
+        // nobody may rewrite who added it or when.
+        allow update: if isMember(groupId)
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          // A tick records the person doing the ticking.
+          && (request.resource.data.done == false
+              || request.resource.data.doneBy == uid()
+              || resource.data.done == true);
+
+        allow delete: if isMember(groupId);
+
+        // --------------------------------------------------------- comments
+
+        match /comments/{commentId} {
+          allow read: if isMember(groupId);
+          allow create: if isMember(groupId)
+            && request.resource.data.authorId == uid();
+          // Your own words stay yours to edit.
+          allow update: if isMember(groupId)
+            && resource.data.authorId == uid()
+            && request.resource.data.authorId == resource.data.authorId;
+          allow delete: if isMember(groupId)
+            && (resource.data.authorId == uid() || isOwner(groupId));
+        }
+      }
+    }
+
+    // ----------------------------------------------------------- invites
+
+    // The join screen has to show a group to somebody who is not in it
+    // yet, so this document is public while the invite is live. It holds
+    // a preview only — name, emoji, counts, member first names — never
+    // the list itself.
+    match /invites/{code} {
+      allow get: if resource.data.active == true;
+      allow list: if false;
+
+      allow create: if signedIn()
+        && isOwner(request.resource.data.groupId);
+      allow update: if signedIn()
+        && isOwner(resource.data.groupId);
+
+      // `resource == null` matters: a new link and a group delete both
+      // batch a delete of the previous invite, and a group whose invite
+      // was never written has nothing there. Refusing to delete what is
+      // not there fails the whole batch — and that is precisely the
+      // group somebody is trying to repair. Deleting a document that
+      // does not exist changes nothing and reveals nothing.
+      allow delete: if signedIn()
+        && (resource == null || isOwner(resource.data.groupId));
+    }
+
+    // ------------------------------------------------------------ shares
+
+    match /shares/{token} {
+      // Anyone holding the link can read the one document, and only
+      // while the owner leaves it switched on. The token is 20 random
+      // characters, so it cannot be guessed. A member can also read
+      // their own group's link while it is switched off, which is what
+      // the share screen shows them.
+      allow get: if resource.data.active == true
+        || isMember(resource.data.groupId);
+
+      // Members may look up their own group's link — deleting a group
+      // and opening the share screen both need it. Everyone else is
+      // refused, so the collection still cannot be browsed: a query
+      // without the groupId filter fails on the first document it
+      // cannot read.
+      allow list: if isMember(resource.data.groupId);
+
+      allow create: if isMember(request.resource.data.groupId);
+      allow update, delete: if isMember(resource.data.groupId);
+    }
+  }
+}

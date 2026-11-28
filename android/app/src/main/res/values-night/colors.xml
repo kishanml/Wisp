@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wisp is a single light theme, so the launch window stays cream
+         even when the device is in dark mode. -->
+    <color name="wispCream">#FBF3E5</color>
+</resources>
