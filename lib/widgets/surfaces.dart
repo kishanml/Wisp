@@ -108,18 +108,30 @@ class KBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: KColors.cream,
-        border: Border(top: BorderSide(color: KColors.lightCream)),
+    // Flutter lifts a screen's body above the keyboard but leaves its
+    // bottom bar exactly where it is, so a box in the bar — "Add to…" on
+    // the board, the comment box — ended up hidden behind the keyboard
+    // while you typed into it. The bar lifts itself by the keyboard's
+    // height instead.
+    final keyboard = MediaQuery.of(context).viewInsets.bottom;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: Container(
+        decoration: BoxDecoration(
+          color: KColors.cream,
+          border: Border(top: BorderSide(color: KColors.lightCream)),
+        ),
+        padding: const EdgeInsets.fromLTRB(
+          KSpace.gutter,
+          KSpace.sm,
+          KSpace.gutter,
+          KSpace.m,
+        ),
+        // The system navigation bar's space is covered by the keyboard
+        // when it is open, so it is not allowed for twice.
+        child: SafeArea(top: false, bottom: keyboard == 0, child: child),
       ),
-      padding: const EdgeInsets.fromLTRB(
-        KSpace.gutter,
-        KSpace.sm,
-        KSpace.gutter,
-        KSpace.m,
-      ),
-      child: SafeArea(top: false, child: child),
     );
   }
 }
