@@ -19,12 +19,20 @@ plugins {
 
 android {
     namespace = "app.wisp"
-    compileSdk = flutter.compileSdkVersion
+    // flutter.compileSdkVersion is 36; flutter_local_notifications and
+    // the androidx.core it pulls in both want 37. Compiling against a
+    // newer SDK does not change which devices can install the app —
+    // minSdk does that, and it is untouched.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // The notifications plugin schedules against java.time, which
+        // does not exist below API 26. Desugaring back-fills it so
+        // minSdk can stay where it is.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -73,4 +81,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

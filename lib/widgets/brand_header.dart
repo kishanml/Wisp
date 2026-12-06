@@ -15,7 +15,7 @@ class BrandHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: KColors.cream,
         border: Border(bottom: BorderSide(color: KColors.lightCream)),
       ),
@@ -71,7 +71,7 @@ class ViewOnlyBadge extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 5),
-          const Icon(LucideIcons.eye, size: 13, color: KColors.mutedGray),
+          Icon(LucideIcons.eye, size: 13, color: KColors.mutedGray),
         ],
       ),
     );

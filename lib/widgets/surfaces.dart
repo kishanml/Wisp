@@ -109,7 +109,7 @@ class KBottomBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: KColors.cream,
         border: Border(top: BorderSide(color: KColors.lightCream)),
       ),
@@ -129,20 +129,34 @@ class EmojiTile extends StatelessWidget {
   const EmojiTile({
     super.key,
     required this.emoji,
+    this.fallback = '',
     this.size = 48,
     this.radius = KRadius.card,
     this.plain = false,
   });
 
+  /// May be empty: an emoji is optional.
   final String emoji;
+
+  /// Whose initial to show when there is no emoji — the group's or
+  /// section's name. The tile stays, so no layout grows a hole where a
+  /// picture used to be; it just says something plainer.
+  final String fallback;
+
   final double size;
   final double radius;
 
   /// Cream with a hairline instead of the wash. Used on the join screen.
   final bool plain;
 
+  bool get _hasEmoji => emoji.trim().isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
+    final initial = fallback.trim().isEmpty
+        ? ''
+        : fallback.trim().characters.first.toUpperCase();
+
     return Container(
       width: size,
       height: size,
@@ -153,7 +167,17 @@ class EmojiTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(radius),
         border: plain ? Border.all(color: KColors.lightCream) : null,
       ),
-      child: Text(emoji, style: TextStyle(fontSize: size * 0.5, height: 1)),
+      child: _hasEmoji
+          ? Text(emoji, style: TextStyle(fontSize: size * 0.5, height: 1))
+          : Text(
+              initial,
+              style: TextStyle(
+                fontSize: size * 0.42,
+                height: 1,
+                fontWeight: FontWeight.w600,
+                color: KColors.burgundy,
+              ),
+            ),
     );
   }
 }
@@ -179,7 +203,7 @@ class BrandTile extends StatelessWidget {
         style: TextStyle(
           fontSize: size * 0.53,
           fontWeight: FontWeight.w600,
-          color: KColors.offWhite,
+          color: kBrandOnMark,
           height: 1,
         ),
       ),
@@ -193,17 +217,22 @@ class DashedBorder extends StatelessWidget {
   const DashedBorder({
     super.key,
     required this.child,
-    this.color = KColors.charcoal40,
+    this.color,
     this.radius = KRadius.card,
   });
 
   final Widget child;
-  final Color color;
+
+  /// Null means the theme's own hairline colour, read at build time.
+  final Color? color;
   final double radius;
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: _DashedPainter(color: color, radius: radius),
+    painter: _DashedPainter(
+      color: color ?? KColors.charcoal40,
+      radius: radius,
+    ),
     child: child,
   );
 }
@@ -304,7 +333,7 @@ class _EmptyStateAction extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 44),
         padding: const EdgeInsets.symmetric(horizontal: KSpace.m),
         decoration: BoxDecoration(
-          color: KColors.burgundy,
+          color: KColors.accentFill,
           borderRadius: BorderRadius.circular(KRadius.control),
           border: Border.all(color: KShadows.ring, width: 0.5),
           boxShadow: KShadows.button,
@@ -313,10 +342,10 @@ class _EmptyStateAction extends StatelessWidget {
           heightFactor: 1,
           child: Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w400,
-              color: KColors.offWhite,
+              color: KColors.onAccent,
             ),
           ),
         ),
@@ -334,7 +363,7 @@ class KDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(left: indent),
-    child: const SizedBox(
+    child: SizedBox(
       height: 1,
       child: ColoredBox(color: KColors.lightCream),
     ),

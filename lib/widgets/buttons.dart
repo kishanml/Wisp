@@ -104,7 +104,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
           curve: KMotion.curve,
           constraints: BoxConstraints(minHeight: widget.minHeight),
           decoration: BoxDecoration(
-            color: _down ? KColors.maroon : KColors.burgundy,
+            color: _down ? KColors.accentPressed : KColors.accentFill,
             borderRadius: BorderRadius.circular(KRadius.control),
             border: Border.all(color: KShadows.ring, width: 0.5),
             boxShadow: KShadows.button,
@@ -112,7 +112,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
           padding: const EdgeInsets.symmetric(horizontal: KSpace.m),
           child: Center(
             heightFactor: 1,
-            child: _Label(widget.label, color: KColors.offWhite),
+            child: _Label(widget.label, color: KColors.onAccent),
           ),
         ),
       ),
@@ -140,14 +140,14 @@ class DarkButton extends StatelessWidget {
       child: Pressable(
         onTap: onPressed,
         child: _Inset(
-          color: KColors.charcoal,
+          color: KColors.inverseSurface,
           radius: KRadius.control,
           child: Container(
             constraints: BoxConstraints(minHeight: minHeight),
             padding: const EdgeInsets.symmetric(horizontal: KSpace.m),
             child: Center(
               heightFactor: 1,
-              child: _Label(label, color: KColors.offWhite),
+              child: _Label(label, color: KColors.onInverse),
             ),
           ),
         ),
@@ -239,13 +239,17 @@ class AppBarIconButton extends StatefulWidget {
     required this.icon,
     this.onPressed,
     this.tooltip,
-    this.color = KColors.charcoal,
+    this.color,
   });
 
   final IconData icon;
   final VoidCallback? onPressed;
   final String? tooltip;
-  final Color color;
+
+  /// Null means the theme's own text colour, read at build time. It
+  /// cannot default to it here: a default has to be a constant, and
+  /// the palette moves.
+  final Color? color;
 
   @override
   State<AppBarIconButton> createState() => _AppBarIconButtonState();
@@ -303,12 +307,12 @@ class BrandIconButton extends StatelessWidget {
       child: Pressable(
         onTap: onPressed,
         child: _Inset(
-          color: KColors.burgundy,
+          color: KColors.accentFill,
           radius: KRadius.pill,
           child: SizedBox(
             width: 44,
             height: 44,
-            child: Icon(icon, size: 20, color: KColors.offWhite),
+            child: Icon(icon, size: 20, color: KColors.onAccent),
           ),
         ),
       ),

@@ -103,7 +103,7 @@ class _JoinScreenState extends State<JoinScreen> {
                       onPressed: _back,
                     ),
                     titleWidget: Text(
-                      'wisp.web.app/join/${widget.code.toUpperCase()}',
+                      'Code ${widget.code.toUpperCase()}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: KText.bodyS.copyWith(color: KColors.mutedGray),
@@ -111,7 +111,7 @@ class _JoinScreenState extends State<JoinScreen> {
                   ),
                   Expanded(
                     child: loading
-                        ? const Center(
+                        ? Center(
                             child: SizedBox(
                               width: 20,
                               height: 20,
@@ -175,7 +175,13 @@ class _JoinBody extends StatelessWidget {
             style: KText.small.copyWith(color: KColors.mutedGray),
           ),
           const SizedBox(height: KSpace.m),
-          EmojiTile(emoji: invite.emoji, size: 88, radius: 20, plain: true),
+          EmojiTile(
+            emoji: invite.emoji,
+            fallback: invite.name,
+            size: 88,
+            radius: 20,
+            plain: true,
+          ),
           const SizedBox(height: KSpace.m),
           Text(
             invite.name,

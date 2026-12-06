@@ -115,7 +115,11 @@ class _ShareBody extends StatelessWidget {
       children: [
         Row(
           children: [
-            EmojiTile(emoji: snapshot.groupEmoji, size: 48),
+            EmojiTile(
+              emoji: snapshot.groupEmoji,
+              fallback: snapshot.groupName,
+              size: 48,
+            ),
             const SizedBox(width: KSpace.sm),
             Expanded(
               child: Text(

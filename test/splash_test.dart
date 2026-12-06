@@ -18,22 +18,24 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('shows the name and the trademark', (tester) async {
+  testWidgets('shows the name and the maker', (tester) async {
     await pumpSplash(tester);
 
     expect(find.text('Wisp'), findsOneWidget);
-    expect(find.text('vayne™'), findsOneWidget);
+    // Plain "vayne", with no trademark sign.
+    expect(find.text('vayne'), findsOneWidget);
+    expect(find.textContaining('™'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the name is centred and the trademark sits bottom right', (
+  testWidgets('the name is centred and the maker sits bottom right', (
     tester,
   ) async {
     await pumpSplash(tester);
 
     final screen = tester.getSize(find.byType(SplashScreen));
     final name = tester.getCenter(find.text('Wisp'));
-    final mark = tester.getCenter(find.text('vayne™'));
+    final mark = tester.getCenter(find.text('vayne'));
 
     // Vertically centred, and close enough to the middle horizontally
     // that the mark beside it still reads as one lockup.

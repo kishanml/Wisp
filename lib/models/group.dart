@@ -2,15 +2,14 @@ import 'package:flutter/foundation.dart';
 
 /// The four starting points offered on the create screen.
 enum GroupTemplate {
-  couple('Couple', '💑', 'Things to do together, Movies to watch, +3'),
-  trip('Trip', '✈️', 'Itinerary, Packing list, +2'),
-  party('Party', '🎉', 'Things to buy, Who\'s bringing what, +1'),
-  custom('Custom', '👥', 'Start empty');
+  couple('Couple', 'Things to do together, Movies to watch, +3'),
+  trip('Trip', 'Itinerary, Packing list, +2'),
+  party('Party', 'Things to buy, Who\'s bringing what, +1'),
+  custom('Custom', 'Start empty');
 
-  const GroupTemplate(this.label, this.emoji, this.preview);
+  const GroupTemplate(this.label, this.preview);
 
   final String label;
-  final String emoji;
   final String preview;
 
   /// A couple is two people by definition, so the limit is not a choice
@@ -64,9 +63,6 @@ class Group {
   bool get isFull => memberCount >= maxPeople;
   bool isOwner(String uid) => ownerId == uid;
   bool hasMember(String uid) => memberIds.contains(uid);
-
-  String get inviteLink => 'wisp.web.app/join/$code';
-  String get inviteUrl => 'https://wisp.web.app/join/$code';
 
   Group copyWith({
     String? name,

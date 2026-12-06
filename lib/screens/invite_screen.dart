@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/app_links.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../state/app_state.dart';
@@ -69,6 +70,7 @@ class InviteScreen extends StatelessWidget {
                   Center(
                     child: EmojiTile(
                       emoji: group.emoji,
+                      fallback: group.name,
                       size: 72,
                       radius: KRadius.sheet,
                     ),
@@ -94,65 +96,41 @@ class InviteScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: KSpace.l),
+                  // The code is the invite. There is no web page for a
+                  // link to open, so the person invited joins in the app.
                   KCard(
-                    padding: EdgeInsets.zero,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.all(KSpace.sm),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Invite link',
-                                      style: KText.small.copyWith(
-                                        color: KColors.mutedGray,
-                                      ),
-                                    ),
-                                    Text(
-                                      group.inviteLink,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: KText.body,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              AppBarIconButton(
-                                icon: LucideIcons.copy,
-                                tooltip: 'Copy link',
-                                onPressed: () async {
-                                  await Clipboard.setData(
-                                    ClipboardData(text: group.inviteUrl),
-                                  );
-                                  if (context.mounted) {
-                                    showToast(context, 'Link copied');
-                                  }
-                                },
-                              ),
-                            ],
+                        Text(
+                          'Invite code',
+                          style: KText.small.copyWith(
+                            color: KColors.mutedGray,
                           ),
                         ),
-                        const KDivider(),
-                        Padding(
-                          padding: const EdgeInsets.all(KSpace.sm),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Or share the code',
-                                style: KText.small.copyWith(
-                                  color: KColors.mutedGray,
-                                ),
+                        const SizedBox(height: KSpace.xs),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Flexible(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(group.code, style: KText.code),
                               ),
-                              const SizedBox(height: KSpace.xs),
-                              Text(group.code, style: KText.code),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: KSpace.xs),
+                            AppBarIconButton(
+                              icon: LucideIcons.copy,
+                              tooltip: 'Copy code',
+                              onPressed: () async {
+                                await Clipboard.setData(
+                                  ClipboardData(text: group.code),
+                                );
+                                if (context.mounted) {
+                                  showToast(context, 'Code copied');
+                                }
+                              },
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -163,9 +141,12 @@ class InviteScreen extends StatelessWidget {
                   ],
                   const SizedBox(height: KSpace.l),
                   Text(
-                    'Anyone with the link can join until ${group.maxPeople} '
-                    'people are in. Send it on WhatsApp, Instagram or '
-                    'anywhere else.',
+                    group.maxPeople == 1
+                        ? 'This list is just for you. Raise the limit in '
+                              'group settings to invite someone.'
+                        : 'Anyone with the code can join in the Wisp app, '
+                              'until ${group.maxPeople} people are in. Send '
+                              'it on WhatsApp, Instagram or anywhere else.',
                     textAlign: TextAlign.center,
                     style: KText.small.copyWith(color: KColors.mutedGray),
                   ),
@@ -181,11 +162,10 @@ class InviteScreen extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             PrimaryButton(
-              label: 'Share link',
+              label: 'Share invite',
               onPressed: () => SharePlus.instance.share(
                 ShareParams(
-                  text:
-                      'Join “${group.name}” on Wisp: ${group.inviteUrl}',
+                  text: inviteMessage(groupName: group.name, code: group.code),
                   subject: 'Join ${group.name} on Wisp',
                 ),
               ),
@@ -216,7 +196,7 @@ class _LinkOffNote extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
+          Icon(
             LucideIcons.link2Off,
             size: 18,
             color: KColors.warning,
@@ -224,8 +204,8 @@ class _LinkOffNote extends StatelessWidget {
           const SizedBox(width: KSpace.s),
           Expanded(
             child: Text(
-              'The link is turned off. Turn it on in group settings before '
-              'sharing.',
+              'Joining is turned off. Turn it on in group settings before '
+              'sharing the code.',
               style: KText.small.copyWith(color: KColors.warning),
             ),
           ),

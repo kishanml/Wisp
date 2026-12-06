@@ -236,16 +236,78 @@ void main() {
   });
 
   group('share as text', () {
-    test('lists the points and signs off with the product', () async {
+    test('lists the points and sends the reader to the app', () async {
       final share = await createWholeBoard();
-      final text = ShareService.asText(share.snapshot, url: share.viewUrl);
+      final text = ShareService.asText(share.snapshot);
 
       expect(text, startsWith('✈️ Goa, December'));
       expect(text, contains('🎒 Packing list'));
       expect(text, contains('• Sunscreen SPF 50'));
       expect(text, contains('✓ Book the villa'));
-      expect(text, contains(share.viewUrl));
-      expect(text, endsWith('— shared from Wisp · wisp.web.app'));
+      expect(text, contains('— shared from Wisp'));
+      expect(text, contains('Wisp app'));
+      // No Wisp web address: there is no site for one to open. (The
+      // points' own links, like a map, are meant to be there.)
+      expect(text, isNot(contains('wisp.web.app')));
+      expect(text, contains('maps.app.goo.gl'));
+    });
+
+    test('carries every point, with its note and its link', () {
+      const snapshot = ShareSnapshot(
+        groupName: 'Goa',
+        groupEmoji: '',
+        sections: [
+          SnapshotSection(
+            name: 'Itinerary',
+            emoji: '',
+            sortMode: SortMode.manual,
+            points: [
+              SnapshotPoint(
+                title: 'Anjuna flea market',
+                note: 'Bring cash\nGo early',
+                link: 'https://maps.app.goo.gl/abc',
+                done: false,
+              ),
+              SnapshotPoint(title: 'Sunset at the fort', done: true),
+            ],
+          ),
+        ],
+      );
+      final text = ShareService.asText(snapshot);
+
+      expect(text, contains('• Anjuna flea market'));
+      expect(text, contains('Bring cash'));
+      expect(text, contains('Go early'));
+      expect(text, contains('https://maps.app.goo.gl/abc'));
+      expect(text, contains('✓ Sunset at the fort'));
+    });
+
+    test('no stray space where there is no emoji', () {
+      const snapshot = ShareSnapshot(
+        groupName: 'Book club',
+        groupEmoji: '',
+        sections: [
+          SnapshotSection(
+            name: 'To read',
+            emoji: '',
+            sortMode: SortMode.manual,
+            points: [],
+          ),
+        ],
+      );
+      final lines = ShareService.asText(snapshot).split('\n');
+
+      expect(lines.first, 'Book club');
+      expect(lines, contains('To read'));
+    });
+
+    test('names who added what only when names are on', () async {
+      final share = await createWholeBoard();
+      expect(ShareService.asText(share.snapshot), contains('('));
+
+      await state.updateShare(share.token, showNames: false);
+      final quiet = state.shareFor('g_goa')!.snapshot;
+      expect(ShareService.asText(quiet), isNot(contains('(Meera)')));
     });
 
     test('says so when a section is empty', () async {
@@ -261,6 +323,103 @@ void main() {
         ShareService.asText(share.snapshot),
         contains('(nothing here yet)'),
       );
+    });
+  });
+
+  group('pictures', () {
+    SnapshotPoint point(int i, {String? note}) =>
+        SnapshotPoint(title: 'Point $i', note: note, done: false);
+
+    SnapshotSection section(String name, int count) => SnapshotSection(
+      name: name,
+      emoji: '',
+      sortMode: SortMode.manual,
+      points: [for (var i = 0; i < count; i++) point(i)],
+    );
+
+    int pointsIn(List<List<SnapshotSection>> pages) => pages.fold(
+      0,
+      (n, page) => n + page.fold(0, (m, s) => m + s.points.length),
+    );
+
+    test('a normal board is one picture', () async {
+      final share = await createWholeBoard();
+      final pages = ShareService.paginate(share.snapshot.sections);
+
+      expect(pages, hasLength(1));
+      expect(pointsIn(pages), share.snapshot.pointCount);
+    });
+
+    test('a long board becomes several, and loses nothing', () {
+      final sections = [
+        for (var s = 0; s < 6; s++) section('List $s', 15),
+      ];
+      final pages = ShareService.paginate(sections);
+
+      expect(pages.length, greaterThan(1));
+      expect(pointsIn(pages), 90, reason: 'a point went missing');
+    });
+
+    test('keeps the board in order across pictures', () {
+      final sections = [
+        for (var s = 0; s < 6; s++) section('List $s', 15),
+      ];
+      final names = [
+        for (final page in ShareService.paginate(sections))
+          for (final s in page) s.name,
+      ];
+      // Each list in order; a list split in two appears twice running.
+      expect(names.toSet().toList(), [for (var s = 0; s < 6; s++) 'List $s']);
+    });
+
+    test('a list too long for one picture is split between points', () {
+      final pages = ShareService.paginate([section('Packing', 120)]);
+
+      expect(pages.length, greaterThan(1));
+      expect(pointsIn(pages), 120);
+      // Every part keeps the list's name, so it still reads as one list.
+      for (final page in pages) {
+        expect(page.single.name, 'Packing');
+      }
+      // And the points run on without a gap or a repeat.
+      final titles = [
+        for (final page in pages)
+          for (final p in page.single.points) p.title,
+      ];
+      expect(titles, [for (var i = 0; i < 120; i++) 'Point $i']);
+    });
+
+    test('no picture is planned past the budget', () {
+      final pages = ShareService.paginate([
+        section('A', 40),
+        section('B', 3),
+        section('C', 70),
+      ]);
+      for (final page in pages) {
+        final height = page.fold<double>(
+          0,
+          (h, s) =>
+              h +
+              44 +
+              s.points.fold<double>(
+                0,
+                (p, point) => p + ShareService.estimateHeight(point),
+              ),
+        );
+        expect(height, lessThanOrEqualTo(ShareService.pageBudget + 100));
+      }
+    });
+
+    test('long notes make a point count for more', () {
+      final plain = ShareService.estimateHeight(point(1));
+      final noted = ShareService.estimateHeight(
+        point(1, note: 'x' * 400),
+      );
+      expect(noted, greaterThan(plain * 2));
+    });
+
+    test('an empty board still makes one picture', () {
+      expect(ShareService.paginate(const []), hasLength(1));
     });
   });
 

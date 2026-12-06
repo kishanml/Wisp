@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_links.dart';
 import '../core/theme.dart';
 import 'buttons.dart';
 import 'surfaces.dart';
@@ -15,7 +16,7 @@ class BrandFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: KColors.cream,
         border: Border(top: BorderSide(color: KColors.lightCream)),
       ),
@@ -38,8 +39,12 @@ class BrandFooter extends StatelessWidget {
                     'Made with Wisp',
                     style: KText.small.copyWith(fontWeight: FontWeight.w600),
                   ),
+                  // No web address: there is no site to send anyone to
+                  // for now, and the point is to get them into the app.
                   Text(
-                    'wisp.web.app',
+                    kAppDownloadUrl ?? 'Get the app to join in',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: KText.caption.copyWith(color: KColors.mutedGray),
                   ),
                 ],

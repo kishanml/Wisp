@@ -3,12 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../core/failures.dart';
 import '../core/theme.dart';
-import '../data/templates.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../widgets/buttons.dart';
 import '../widgets/controls.dart';
-import '../widgets/emoji_grid.dart';
+import '../widgets/emoji_field.dart';
 import '../widgets/fields.dart';
 import '../widgets/sheet.dart';
 
@@ -41,7 +40,7 @@ class _SectionSheetState extends State<_SectionSheet> {
   late final TextEditingController _name = TextEditingController(
     text: widget.section?.name ?? '',
   );
-  late String _emoji = widget.section?.emoji ?? kSectionEmoji.first;
+  late String _emoji = widget.section?.emoji ?? '';
   late SortMode _sortMode = widget.section?.sortMode ?? SortMode.manual;
 
   bool get _isEdit => widget.section != null;
@@ -126,14 +125,14 @@ class _SectionSheetState extends State<_SectionSheet> {
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: KSpace.l),
-        Text('Emoji', style: KText.small),
+        Text('Emoji · optional', style: KText.small),
         const SizedBox(height: KSpace.xs),
-        EmojiGrid(
-          options: kSectionEmoji,
-          selected: _emoji,
-          onSelected: (emoji) => setState(() => _emoji = emoji),
+        EmojiField(
+          emoji: _emoji,
+          name: _name.text,
+          onChanged: (emoji) => setState(() => _emoji = emoji),
+          tileSize: 44,
           radius: KRadius.tile,
-          maxTileSize: 44,
         ),
         const SizedBox(height: KSpace.l),
         Text('Order points by', style: KText.small),

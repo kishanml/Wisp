@@ -158,12 +158,12 @@ void main() {
 
       await tester.tap(find.byIcon(LucideIcons.share2));
       await tester.pumpAndSettle();
-      expect(find.text('Share a view link'), findsOneWidget);
+      expect(find.text('Share this list'), findsOneWidget);
 
       await tester.tap(find.byIcon(LucideIcons.x));
       await tester.pumpAndSettle();
 
-      expect(find.text('Share a view link'), findsNothing);
+      expect(find.text('Share this list'), findsNothing);
       expect(find.text('Add to Itinerary…'), findsOneWidget);
     });
 

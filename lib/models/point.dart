@@ -11,6 +11,8 @@ class Point {
     this.link,
     this.dateTimeUtc,
     this.allDay = false,
+    this.assignedTo,
+    this.reactions = const {},
     required this.order,
     required this.createdBy,
     required this.createdAt,
@@ -30,6 +32,15 @@ class Point {
   final DateTime? dateTimeUtc;
   final bool allDay;
 
+  /// Whose job this is, or null for nobody in particular.
+  final String? assignedTo;
+
+  /// One emoji per person: `{uid: emoji}`. Keyed by who rather than by
+  /// what, so a second tap replaces a reaction instead of stacking one
+  /// on top of it, and so the rules can let somebody change their own
+  /// and nobody else's.
+  final Map<String, String> reactions;
+
   /// Manual position. Drops land on the midpoint between neighbours.
   final double order;
   final String createdBy;
@@ -42,6 +53,18 @@ class Point {
   DateTime? get localDateTime => dateTimeUtc?.toLocal();
 
   bool get hasNote => (note ?? '').trim().isNotEmpty;
+  bool get isAssigned => (assignedTo ?? '').isNotEmpty;
+
+  /// Reactions the other way round: `{emoji: [uid, ...]}`, which is how
+  /// they are drawn — one chip per emoji with a count.
+  Map<String, List<String>> get reactionsByEmoji {
+    final grouped = <String, List<String>>{};
+    reactions.forEach((uid, emoji) {
+      grouped.putIfAbsent(emoji, () => []).add(uid);
+    });
+    return grouped;
+  }
+
   bool get hasLink => (link ?? '').trim().isNotEmpty;
 
   Point copyWith({
@@ -51,6 +74,8 @@ class Point {
     Object? link = _unset,
     Object? dateTimeUtc = _unset,
     bool? allDay,
+    Object? assignedTo = _unset,
+    Map<String, String>? reactions,
     double? order,
     bool? done,
     Object? doneBy = _unset,
@@ -65,6 +90,9 @@ class Point {
     dateTimeUtc:
         dateTimeUtc == _unset ? this.dateTimeUtc : dateTimeUtc as DateTime?,
     allDay: allDay ?? this.allDay,
+    assignedTo:
+        assignedTo == _unset ? this.assignedTo : assignedTo as String?,
+    reactions: reactions ?? this.reactions,
     order: order ?? this.order,
     createdBy: createdBy,
     createdAt: createdAt,
@@ -81,6 +109,8 @@ class Point {
     'link': link,
     'dateTime': dateTimeUtc?.toIso8601String(),
     'allDay': allDay,
+    'assignedTo': assignedTo,
+    'reactions': reactions,
     'order': order,
     'createdBy': createdBy,
     'createdAt': createdAt.toUtc().toIso8601String(),
@@ -100,6 +130,9 @@ class Point {
         ? null
         : DateTime.parse(map['dateTime'] as String).toUtc(),
     allDay: map['allDay'] as bool? ?? false,
+    assignedTo: map['assignedTo'] as String?,
+    reactions: ((map['reactions'] as Map?) ?? const {})
+        .map((key, value) => MapEntry(key as String, value as String)),
     order: (map['order'] as num).toDouble(),
     createdBy: map['createdBy'] as String,
     createdAt: DateTime.parse(map['createdAt'] as String).toLocal(),

@@ -95,7 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                           const SizedBox(height: KSpace.xxl),
-                          const Text(
+                          Text(
                             'Lists you\nmake together',
                             style: KText.hero,
                           ),

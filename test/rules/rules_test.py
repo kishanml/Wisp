@@ -18,6 +18,7 @@ import json
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 PROJECT = "wishp-app"
@@ -112,6 +113,72 @@ def patch(path, fields, *, uid):
     )
 
 
+def patch_field(path, field_path, value, *, uid):
+    """PATCH one nested field, the way the client writes `members.<uid>`.
+
+    Sending the whole `members` map instead would rewrite every member's
+    entry — dropping keys the sender never meant to touch — and the rules
+    would rightly refuse it. Narrow writes need a narrow request.
+    """
+    parent, _, leaf = field_path.partition(".")
+    if leaf:
+        body = {"fields": {parent: {"mapValue": {"fields": {leaf: encode(value)}}}}}
+        mask = urllib.parse.quote(f"{parent}.`{leaf}`", safe="")
+    else:
+        body = {"fields": {parent: encode(value)}}
+        mask = parent
+    return request("PATCH", path, uid=uid, body=body,
+                   query=f"?updateMask.fieldPaths={mask}")
+
+
+def commit(writes, *, uid):
+    """A batched write, as the client sends it.
+
+    Worth testing as a batch and not three separate writes: rules see
+    the state BEFORE the batch, so writes that each pass alone can still
+    fail together. That is exactly how createGroup broke.
+    """
+    url = f"{HOST}/v1/projects/{PROJECT}/databases/(default)/documents:commit"
+    payload = json.dumps({"writes": writes}).encode()
+    request_obj = urllib.request.Request(
+        url,
+        method="POST",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {token_for(uid)}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        urllib.request.urlopen(request_obj).read()
+        return 200
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+def doc_path(path):
+    return f"projects/{PROJECT}/databases/(default)/documents/{path}"
+
+
+def comment_writes(uid, text, *, author=None):
+    """The three writes addComment() actually sends."""
+    return [
+        {"update": {"name": doc_path(f"groups/g1/points/p1/comments/c_{uid}"),
+                    "fields": {
+                        "authorId": encode(author or uid),
+                        "text": encode(text),
+                        "createdAt": encode("2026-01-02T00:00:00Z")}}},
+        {"update": {"name": doc_path("groups/g1/points/p1"),
+                    "fields": {"commentCount": encode(1)}},
+         "updateMask": {"fieldPaths": ["commentCount"]}},
+        {"update": {"name": doc_path("groups/g1"),
+                    "fields": {"lastActivity": encode(
+                        {"actorId": uid, "verb": "commented on",
+                         "subject": "Flight"})}},
+         "updateMask": {"fieldPaths": ["lastActivity"]}},
+    ]
+
+
 def get(path, *, uid):
     return request("GET", path, uid=uid)
 
@@ -177,6 +244,8 @@ def seed():
             "order": 1,
             "createdBy": ALICE,
             "createdAt": "2026-01-01T00:00:00Z",
+            "assignedTo": None,
+            "reactions": {ALICE: "👍"},
             "done": False,
             "commentCount": 0,
         },
@@ -196,8 +265,18 @@ def seed():
                           "maxPeople": 4, "code": "SHUT01", "inviteActive": False,
                           "template": "custom", "openCount": 0})
 
+    # Profiles, so a push-token write is a change rather than a create.
+    put(f"users/{ALICE}", {"name": "Alice", "photoUrl": None})
+    put(f"users/{BOB}", {"name": "Bob", "photoUrl": None})
+
+    # The full preview the app actually writes. A thinner one would make
+    # the invite tests below pass for the wrong reason: adding a key is
+    # not the same as changing one, and `hasOnly` sees both.
     put("invites/GOA4K2", {"groupId": "g1", "active": True,
-                           "preview": {"name": "Goa, December"}})
+                           "preview": {"name": "Goa, December",
+                                       "joined": 2,
+                                       "maxPeople": 4,
+                                       "memberNames": ["Alice", "Bob"]}})
     put("shares/tok_on", {"groupId": "g1", "active": True, "showNames": True,
                           "sectionIds": ["all"], "createdBy": ALICE,
                           "snapshot": {"groupName": "Goa, December"}})
@@ -225,6 +304,35 @@ def run():
             "template": "trip", "openCount": 0,
         }, uid=ALICE),
         True,
+    )
+    # A list that is just yours: a group of one.
+    check(
+        "a group of one can be made",
+        put("groups/g_solo", {
+            "name": "Daily rations", "emoji": "", "ownerId": ALICE,
+            "memberIds": [ALICE], "members": {ALICE: {"name": "Alice"}},
+            "maxPeople": 1, "code": "SOLO01", "inviteActive": True,
+            "template": "custom", "openCount": 0,
+        }, uid=ALICE),
+        True,
+    )
+    check(
+        "but not a group of none",
+        put("groups/g_none", {
+            "name": "Nobody", "emoji": "", "ownerId": ALICE,
+            "memberIds": [ALICE], "members": {ALICE: {"name": "Alice"}},
+            "maxPeople": 0, "code": "NONE01", "inviteActive": True,
+            "template": "custom", "openCount": 0,
+        }, uid=ALICE),
+        False,
+    )
+    check(
+        "nobody else can join a group of one",
+        patch("groups/g_solo", {"memberIds": [ALICE, CAROL],
+                                "members": {ALICE: {"name": "Alice"},
+                                            CAROL: {"name": "Carol"}}},
+              uid=CAROL),
+        False,
     )
     check(
         "then its sections",
@@ -354,6 +462,38 @@ def run():
                               "members": {CAROL: {"name": "Carol"}},
                               "name": "Mine now"}, uid=CAROL), False)
 
+    # The client cannot READ the group it is joining — that is the whole
+    # point of the rule above — so it must never have to. This is the
+    # check the app's own bug hid behind for weeks: the write was always
+    # allowed, and the transaction that wrapped it opened with a read.
+    seed()
+    check("stranger cannot read the group they are joining",
+          get("groups/g1", uid=CAROL), False)
+
+    print("\ngroups — repairing your own name")
+    seed()
+    check("member rewrites their own entry",
+          patch_field("groups/g1", f"members.{BOB}",
+                      {"name": "Bob Sharma", "photoUrl": None}, uid=BOB), True)
+    seed()
+    check("member cannot rewrite somebody else's",
+          patch_field("groups/g1", f"members.{ALICE}",
+                      {"name": "hacked", "photoUrl": None}, uid=BOB), False)
+    seed()
+    check("a stranger cannot write their own entry in",
+          patch_field("groups/g1", f"members.{CAROL}",
+                      {"name": "Carol", "photoUrl": None}, uid=CAROL), False)
+    seed()
+    check("member cannot drop another from the map",
+          patch("groups/g1", {"members": {BOB: {"name": "Bob"}}},
+                uid=BOB), False)
+    seed()
+    check("a stranger cannot add themselves to the map alone",
+          patch("groups/g1", {"members": {ALICE: {"name": "Alice"},
+                                          BOB: {"name": "Bob"},
+                                          CAROL: {"name": "Carol"}}},
+                uid=CAROL), False)
+
     print("\ngroups — leaving")
     seed()
     check("member removes themselves",
@@ -408,11 +548,96 @@ def run():
           patch("groups/g1/points/p1/comments/c1", {"text": "Not mine"},
                 uid=ALICE), False)
 
+    print("\npoints — assigning and reacting")
+    seed()
+    check("a member assigns a point to somebody",
+          patch_field("groups/g1/points/p1", "assignedTo", BOB, uid=BOB), True)
+    seed()
+    check("a non-member cannot assign",
+          patch_field("groups/g1/points/p1", "assignedTo", CAROL, uid=CAROL), False)
+    seed()
+    check("a member reacts as themselves",
+          patch_field("groups/g1/points/p1", f"reactions.{BOB}", "🎉", uid=BOB), True)
+    seed()
+    check("a member changes their own reaction",
+          patch_field("groups/g1/points/p1", f"reactions.{BOB}", "😀", uid=BOB), True)
+    seed()
+    check("a member cannot react under another name",
+          patch_field("groups/g1/points/p1", f"reactions.{ALICE}", "💀", uid=BOB), False)
+    seed()
+    check("a non-member cannot react",
+          patch_field("groups/g1/points/p1", f"reactions.{CAROL}", "😀", uid=CAROL), False)
+    seed()
+    check("a member cannot rewrite who added the point",
+          patch_field("groups/g1/points/p1", "createdBy", BOB, uid=BOB), False)
+
+    print("\ncomments — the whole batch a comment really sends")
+    seed()
+    check("a member comments", commit(comment_writes(BOB, "Bring cash"), uid=BOB), True)
+    seed()
+    check("an emoji-only comment",
+          commit(comment_writes(BOB, "😀🎉"), uid=BOB), True)
+    seed()
+    check("a non-member cannot comment",
+          commit(comment_writes(CAROL, "hi"), uid=CAROL), False)
+    seed()
+    check("a member cannot comment under another name",
+          commit(comment_writes(BOB, "hi", author=ALICE), uid=BOB), False)
+
     print("\ninvites")
     check("anybody reads a live invite",
           get("invites/GOA4K2", uid=CAROL), True)
     check("nobody can list invites",
           request("GET", "invites", uid=CAROL), False)
+
+    # Whoever joins bumps the preview, because the owner is not there to
+    # do it and the next person should not be told the group is emptier
+    # than it is. Those two fields and no others.
+    seed()
+    check("a member bumps the joined count and names",
+          patch("invites/GOA4K2", {"preview": {"name": "Goa, December",
+                                               "joined": 3,
+                                               "maxPeople": 4,
+                                               "memberNames": ["Alice", "Bob", "C"]}},
+                uid=BOB), True)
+    seed()
+    check("a member cannot raise the cap through the invite",
+          patch("invites/GOA4K2", {"preview": {"name": "Goa, December",
+                                               "joined": 2,
+                                               "maxPeople": 50,
+                                               "memberNames": ["Alice", "Bob"]}},
+                uid=BOB), False)
+    seed()
+    check("a member cannot rename the group through the invite",
+          patch("invites/GOA4K2", {"preview": {"name": "Mine now",
+                                               "joined": 2,
+                                               "maxPeople": 4,
+                                               "memberNames": ["Alice", "Bob"]}},
+                uid=BOB), False)
+    seed()
+    check("a stranger cannot touch the preview",
+          patch("invites/GOA4K2", {"preview": {"name": "Goa, December",
+                                               "joined": 3,
+                                               "maxPeople": 4,
+                                               "memberNames": ["Alice", "Bob", "C"]}},
+                uid=CAROL), False)
+    seed()
+    check("a member cannot switch the invite off",
+          patch("invites/GOA4K2", {"active": False}, uid=BOB), False)
+
+    print("\nprofiles — push tokens")
+    seed()
+    check("you store a token on your own profile",
+          patch_field(f"users/{ALICE}", "pushTokens", {"tok_a": True}, uid=ALICE), True)
+    seed()
+    check("you cannot store one on somebody else's",
+          patch_field(f"users/{BOB}", "pushTokens", {"tok_b": True}, uid=ALICE), False)
+    seed()
+    check("you cannot read another person's tokens",
+          get(f"users/{BOB}", uid=ALICE), False)
+    seed()
+    check("no junk keys alongside them",
+          patch_field(f"users/{ALICE}", "isAdmin", True, uid=ALICE), False)
 
     print("\nview links")
     check("anybody reads a live share", get("shares/tok_on", uid=CAROL), True)

@@ -36,6 +36,27 @@ void main() {
   );
 
   group('creating a group', () {
+    test('a template\'s sections are written without emoji', () async {
+      for (final template in GroupTemplate.values) {
+        final group = await repository.createGroup(
+          owner: roshan,
+          name: template.label,
+          emoji: '',
+          template: template,
+          maxPeople: 6,
+        );
+        final sections = await db
+            .collection('groups')
+            .doc(group.id)
+            .collection('sections')
+            .get();
+        for (final doc in sections.docs) {
+          expect(doc.data()['emoji'], '',
+              reason: '${template.label}: ${doc.data()['name']}');
+        }
+      }
+    });
+
     test('writes the group, its sections and its invite', () async {
       final group = await newGroup();
       final data = await groupDoc(group.id);
@@ -200,6 +221,28 @@ void main() {
       expect(activity['subject'], 'Sunscreen');
     });
 
+    test('adding a point records which list it went into', () async {
+      final group = await newGroup();
+      final sections = await repository.watchSections(group.id).first;
+      final packing = sections.firstWhere((s) => s.name == 'Packing list');
+
+      await repository.addPoint(
+        section: packing,
+        author: meera,
+        title: 'Hat',
+        order: 1,
+      );
+
+      final activity = (await groupDoc(group.id))['lastActivity'];
+      expect(activity['subject'], 'Hat');
+      expect(activity['place'], 'Packing list');
+
+      // And it comes back out on the group card.
+      final snapshot = await repository.watchGroups(roshan.uid).first;
+      final line = snapshot.activities.single.describe('Meera');
+      expect(line, 'Meera added “Hat” to Packing list');
+    });
+
     test('deleting an open point takes the counter down with it', () async {
       final group = await newGroup();
       final section = await repository.addSection(
@@ -330,15 +373,65 @@ void main() {
       expect((data['members'] as Map)[meera.uid]['name'], 'Meera');
     });
 
-    test('a second attempt reports that they are already in', () async {
+    // Being in already is noticed by AppState, which has the group
+    // list; the repository cannot read the group to find out, because
+    // the person joining is not a member yet. What it must guarantee
+    // is that a second attempt cannot double anybody up.
+    test('a second attempt never duplicates the member', () async {
+      final group = await newGroup();
+      await repository.joinGroup(code: group.code, user: meera);
+      await repository.joinGroup(code: group.code, user: meera);
+
+      final data = await groupDoc(group.id);
+      expect(data['memberIds'], [roshan.uid, meera.uid]);
+      expect((data['members'] as Map).keys, hasLength(2));
+    });
+
+    // The bug this replaced: joining ran in a transaction, and a
+    // transaction opens by reading the document it is about to write.
+    // A non-member cannot read a group, so the join was refused before
+    // it ever reached the write. Here the group is simply made
+    // unreadable — which is exactly what the rules do to a stranger —
+    // and the join still has to go through.
+    test('the join never reads the group it is joining', () async {
+      // No `rules_version` line: the fake's parser rejects it and
+      // prints a warning, though it applies the rest either way.
+      final sealed = FakeFirebaseFirestore(securityRules: '''
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /groups/{groupId} {
+      allow read: if false;
+      allow write: if true;
+      match /{sub=**} { allow read, write: if true; }
+    }
+    match /invites/{code} { allow read, write: if true; }
+    match /users/{userId} { allow read, write: if true; }
+    match /shares/{token} { allow read, write: if true; }
+  }
+}
+''');
+      final guarded = FirestoreRepository(firestore: sealed);
+      final group = await guarded.createGroup(
+        owner: roshan,
+        name: 'Goa, December',
+        emoji: '✈️',
+        template: GroupTemplate.trip,
+        maxPeople: 6,
+      );
+
+      expect(
+        await guarded.joinGroup(code: group.code, user: meera),
+        JoinOutcome.joined,
+      );
+    });
+
+    test('joining bumps the count the next person will see', () async {
       final group = await newGroup();
       await repository.joinGroup(code: group.code, user: meera);
 
-      expect(
-        await repository.joinGroup(code: group.code, user: meera),
-        JoinOutcome.alreadyMember,
-      );
-      expect((await groupDoc(group.id))['memberIds'], hasLength(2));
+      final invite = await repository.fetchInvite(group.code);
+      expect(invite!.joined, 2);
+      expect(invite.memberNames, contains('Meera'));
     });
 
     test('a full group turns people away', () async {
@@ -359,9 +452,11 @@ void main() {
       final group = await newGroup();
       await repository.setInviteActive(group, false);
 
+      // Not `notFound`: the group plainly exists, and saying so lets
+      // the screen offer "ask the owner for a new link".
       expect(
         await repository.joinGroup(code: group.code, user: meera),
-        JoinOutcome.notFound,
+        JoinOutcome.inactive,
       );
     });
 

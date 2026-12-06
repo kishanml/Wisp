@@ -37,7 +37,10 @@ void main() {
     // 02 My groups
     expect(find.text('Your groups'), findsOneWidget);
     expect(find.text('3 groups'), findsOneWidget);
-    expect(find.text('4/6 joined · 16 open'), findsOneWidget);
+    // The open count was dropped from the dashboard: the card says who
+      // is in, and the board itself says what is left to do.
+      expect(find.text('4/6 joined'), findsOneWidget);
+      expect(find.textContaining('open'), findsNothing);
 
     await tester.tap(find.text('Goa, December'));
     await tester.pumpAndSettle();
@@ -152,7 +155,7 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
-  testWidgets('the invite screen shows the link and the code', (tester) async {
+  testWidgets('the invite screen shows the code, not a link', (tester) async {
     await tester.pumpWidget(const WispApp());
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue with Google'));
@@ -164,10 +167,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Invite people'), findsOneWidget);
-    expect(find.text('wisp.web.app/join/GOA4K2'), findsOneWidget);
-    expect(find.text('Or share the code'), findsOneWidget);
+    // The code is the invite; there is no web link to send.
+    expect(find.text('Invite code'), findsOneWidget);
     expect(find.text('GOA4K2'), findsOneWidget);
-    expect(find.text('Share link'), findsOneWidget);
+    expect(find.text('Share invite'), findsOneWidget);
+    expect(find.textContaining('wisp.web.app'), findsNothing);
+    expect(find.text('Share link'), findsNothing);
     expect(find.text('Open board'), findsOneWidget);
   });
 
@@ -212,8 +217,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Group settings'), findsOneWidget);
-    expect(find.text('Emoji'), findsOneWidget);
-    expect(find.text('Link is on'), findsOneWidget);
+    expect(find.text('Emoji · optional'), findsOneWidget);
+    expect(find.text('People can join with the code'), findsOneWidget);
 
     await tester.dragUntilVisible(
       find.text('Delete group'),
@@ -245,10 +250,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Goa in December'), findsWidgets);
 
-    // The emoji can be changed after the group exists.
-    await tester.tap(find.text('🎉').first);
+    // The emoji can be changed after the group exists, through the
+    // picker now that there is no grid of picks.
+    await tester.tap(find.byIcon(LucideIcons.smilePlus).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '🎉');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use this emoji'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    expect(find.text('🎉'), findsWidgets);
+    expect(find.text('✈️'), findsNothing, reason: 'the old emoji survived');
 
     // Delete asks first, and says what it will take with it.
     await tester.dragUntilVisible(

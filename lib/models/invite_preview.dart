@@ -36,7 +36,7 @@ class InvitePreview {
       groupId: data['groupId'] as String? ?? '',
       active: data['active'] as bool? ?? false,
       name: preview['name'] as String? ?? '',
-      emoji: preview['emoji'] as String? ?? '📝',
+      emoji: preview['emoji'] as String? ?? '',
       template: GroupTemplate.values.asNameMap()[preview['template']] ??
           GroupTemplate.custom,
       joined: (preview['joined'] as num?)?.toInt() ?? 0,

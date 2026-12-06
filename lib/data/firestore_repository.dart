@@ -9,6 +9,11 @@ import 'templates.dart';
 ///
 /// The model it reads and writes is documented in
 /// `docs/firestore-model.md`, and enforced by `firestore.rules`.
+/// Tells an optional argument apart from one explicitly set to null,
+/// which for `assignedTo` is the difference between "leave it alone"
+/// and "unassign it".
+const _keep = Object();
+
 class FirestoreRepository {
   FirestoreRepository({FirebaseFirestore? firestore})
     : _db = firestore ?? FirebaseFirestore.instance;
@@ -74,6 +79,7 @@ class FirestoreRepository {
             actorId: last['actorId'] as String,
             verb: (last['verb'] as String?) ?? 'updated',
             subject: last['subject'] as String?,
+            place: last['place'] as String?,
             at: _date(last['at']) ?? DateTime.now(),
           ),
         );
@@ -155,6 +161,23 @@ class FirestoreRepository {
 
   // ------------------------------------------------------------- writing
 
+  /// Remembers a phone this person can be reached on.
+  ///
+  /// A map rather than a list, so adding one is a single-field write
+  /// that cannot clobber another device's entry, and so dropping a
+  /// dead token is a delete rather than a read-modify-write.
+  Future<void> addPushToken(String uid, String token) {
+    return _db.collection('users').doc(uid).set({
+      'pushTokens': {token: true},
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> removePushToken(String uid, String token) {
+    return _db.collection('users').doc(uid).update({
+      'pushTokens.$token': FieldValue.delete(),
+    });
+  }
+
   Future<void> saveProfile(AppUser user) {
     return _db.collection('users').doc(user.uid).set({
       'name': user.name,
@@ -201,7 +224,7 @@ class FirestoreRepository {
     for (final preset in sectionsForTemplate(template)) {
       batch.set(_sections(doc.id).doc(), {
         'name': preset.name,
-        'emoji': preset.emoji,
+        'emoji': '',
         'sortMode': preset.sortMode.name,
         'order': order++,
       });
@@ -304,37 +327,95 @@ class FirestoreRepository {
     await batch.commit();
   }
 
-  /// The three checks have to hold together, so they run in one
-  /// transaction. The rules enforce them independently as well: the
-  /// transaction is for correctness under a race, the rules for safety.
+  /// Joining is the one write in the app made by somebody who is not a
+  /// member yet — and a non-member cannot read the group. So this must
+  /// not read it. It used to run in a transaction, which begins by
+  /// reading the very document the reader has no access to: the join
+  /// was refused before it reached the write, and the person saw
+  /// "That wasn't allowed. Check you are still signed in."
+  ///
+  /// Everything needed to decide is on the invite, which is public
+  /// while the link is live. `arrayUnion` names only the element being
+  /// added, so the write never has to state the array it cannot see.
+  /// The rules do the real checking — they are evaluated against the
+  /// resulting array and refuse anything other than exactly yourself,
+  /// while there is room, while the link is on.
   Future<JoinOutcome> joinGroup({
     required String code,
     required AppUser user,
   }) async {
     final invite = await fetchInvite(code);
-    if (invite == null || !invite.active) return JoinOutcome.notFound;
+    if (invite == null) return JoinOutcome.notFound;
+    if (!invite.active) return JoinOutcome.inactive;
+    if (invite.isFull) return JoinOutcome.full;
 
-    return _db.runTransaction<JoinOutcome>((transaction) async {
-      final ref = _group(invite.groupId);
-      final snapshot = await transaction.get(ref);
-      final data = snapshot.data();
-      if (!snapshot.exists || data == null) return JoinOutcome.notFound;
-
-      final memberIds = List<String>.from(data['memberIds'] as List? ?? const []);
-      if (memberIds.contains(user.uid)) return JoinOutcome.alreadyMember;
-      if (data['inviteActive'] != true) return JoinOutcome.inactive;
-      if (memberIds.length >= (data['maxPeople'] as num).toInt()) {
-        return JoinOutcome.full;
-      }
-
-      transaction.update(ref, {
-        'memberIds': [...memberIds, user.uid],
+    try {
+      await _group(invite.groupId).update({
+        'memberIds': FieldValue.arrayUnion([user.uid]),
         'members.${user.uid}': {
           'name': user.name,
           'photoUrl': user.photoUrl,
         },
       });
-      return JoinOutcome.joined;
+    } on FirebaseException catch (error) {
+      if (error.code != 'permission-denied') rethrow;
+      // Refused, so the group moved between the preview and the write.
+      // Read the invite again to say which, rather than blaming the
+      // person's sign-in for somebody else taking the last place.
+      final now = await fetchInvite(code);
+      if (now == null) return JoinOutcome.notFound;
+      if (!now.active) return JoinOutcome.inactive;
+      if (now.isFull) return JoinOutcome.full;
+      // Nothing on the invite explains the refusal, so the likeliest
+      // cause is that this person is in the group already — opening
+      // their own link on a cold start, before their groups have
+      // arrived. Only a member can read a group, so a read that works
+      // is itself the proof. One read, and only on the failing path.
+      if (await _canRead(invite.groupId)) return JoinOutcome.alreadyMember;
+      rethrow;
+    }
+
+    await _noteJoined(invite, user);
+    return JoinOutcome.joined;
+  }
+
+  /// Whether this user can read a group — which, by the rules, is the
+  /// same question as whether they are in it.
+  Future<bool> _canRead(String groupId) async {
+    try {
+      return (await _group(groupId).get()).exists;
+    } on FirebaseException {
+      return false;
+    }
+  }
+
+  /// Keeps the public preview honest after a join, so the next person
+  /// to open the link sees a true count instead of the one frozen at
+  /// the moment the link was made. Best effort by design: the join has
+  /// already landed, and a stale count is not worth undoing it for.
+  Future<void> _noteJoined(InvitePreview invite, AppUser user) async {
+    try {
+      await _invites.doc(invite.code).update({
+        'preview.joined': invite.joined + 1,
+        'preview.memberNames': [...invite.memberNames, user.name],
+      });
+    } on FirebaseException {
+      // The count is cosmetic; the group itself is the truth.
+    }
+  }
+
+  /// Rewrites your own entry in a group's `members` map.
+  ///
+  /// Names are denormalised onto each group so a board can be drawn
+  /// without reading anybody's profile. The copy is written once, when
+  /// you join or create, and a group made before the account had a
+  /// display name keeps saying "Someone" to everyone else for good.
+  Future<void> repairMembership({
+    required String groupId,
+    required AppUser user,
+  }) async {
+    await _group(groupId).update({
+      'members.${user.uid}': {'name': user.name, 'photoUrl': user.photoUrl},
     });
   }
 
@@ -417,6 +498,7 @@ class FirestoreRepository {
     String? link,
     DateTime? localDateTime,
     bool allDay = false,
+    String? assignedTo,
     required double order,
   }) async {
     final doc = _points(section.groupId).doc();
@@ -433,6 +515,8 @@ class FirestoreRepository {
             ? null
             : Timestamp.fromDate(localDateTime.toUtc()),
         'allDay': allDay,
+        'assignedTo': assignedTo,
+        'reactions': <String, String>{},
         'order': order,
         'createdBy': author.uid,
         'createdAt': Timestamp.fromDate(createdAt),
@@ -443,7 +527,12 @@ class FirestoreRepository {
       })
       ..update(_group(section.groupId), {
         'openCount': FieldValue.increment(1),
-        'lastActivity': _activity(author.uid, 'added', trimmed),
+        'lastActivity': _activity(
+          author.uid,
+          'added',
+          trimmed,
+          place: section.name,
+        ),
       });
     await batch.commit();
 
@@ -469,6 +558,7 @@ class FirestoreRepository {
     String? link,
     DateTime? localDateTime,
     bool allDay = false,
+    Object? assignedTo = _keep,
   }) {
     return _points(point.groupId).doc(point.id).update({
       'title': title.trim(),
@@ -478,6 +568,20 @@ class FirestoreRepository {
           ? null
           : Timestamp.fromDate(localDateTime.toUtc()),
       'allDay': allDay,
+      if (assignedTo != _keep) 'assignedTo': assignedTo,
+    });
+  }
+
+  /// Hands a point to somebody, or to nobody when [uid] is null.
+  Future<void> assignPoint(Point point, String? uid) {
+    return _points(point.groupId).doc(point.id).update({'assignedTo': uid});
+  }
+
+  /// Sets, changes or clears your own reaction. One per person: tapping
+  /// the one you already left takes it off.
+  Future<void> reactToPoint(Point point, String uid, String? emoji) {
+    return _points(point.groupId).doc(point.id).update({
+      'reactions.$uid': emoji ?? FieldValue.delete(),
     });
   }
 
@@ -566,11 +670,17 @@ class FirestoreRepository {
 
   // ------------------------------------------------------------ helpers
 
-  Map<String, dynamic> _activity(String actorId, String verb, String? subject) {
+  Map<String, dynamic> _activity(
+    String actorId,
+    String verb,
+    String? subject, {
+    String? place,
+  }) {
     return {
       'actorId': actorId,
       'verb': verb,
       'subject': subject,
+      'place': ?place,
       'at': Timestamp.now(),
     };
   }
@@ -648,7 +758,7 @@ class FirestoreRepository {
   Group _groupFrom(String id, Map<String, dynamic> data) => Group(
     id: id,
     name: data['name'] as String? ?? '',
-    emoji: data['emoji'] as String? ?? '📝',
+    emoji: data['emoji'] as String? ?? '',
     ownerId: data['ownerId'] as String? ?? '',
     memberIds: List<String>.from(data['memberIds'] as List? ?? const []),
     maxPeople: (data['maxPeople'] as num?)?.toInt() ?? 2,
@@ -665,7 +775,7 @@ class FirestoreRepository {
         id: id,
         groupId: groupId,
         name: data['name'] as String? ?? '',
-        emoji: data['emoji'] as String? ?? '📝',
+        emoji: data['emoji'] as String? ?? '',
         sortMode: SortMode.values.asNameMap()[data['sortMode']] ??
             SortMode.manual,
         order: (data['order'] as num?)?.toDouble() ?? 0,
@@ -681,6 +791,10 @@ class FirestoreRepository {
         link: data['link'] as String?,
         dateTimeUtc: _date(data['dateTime'])?.toUtc(),
         allDay: data['allDay'] as bool? ?? false,
+        assignedTo: data['assignedTo'] as String?,
+        reactions: ((data['reactions'] as Map?) ?? const {}).map(
+          (key, value) => MapEntry(key as String, value as String),
+        ),
         order: (data['order'] as num?)?.toDouble() ?? 0,
         createdBy: data['createdBy'] as String? ?? '',
         createdAt: _date(data['createdAt']) ?? DateTime.now(),

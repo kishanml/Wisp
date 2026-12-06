@@ -10,6 +10,7 @@ class Activity {
     required this.actorId,
     required this.verb,
     this.subject,
+    this.place,
     required this.at,
   });
 
@@ -22,8 +23,18 @@ class Activity {
 
   /// The point title, quoted when present.
   final String? subject;
+
+  /// The list it went into, when that is worth saying: `You added
+  /// “Eggs” to Weekly`. Without it a group with several lists left you
+  /// guessing which one changed.
+  final String? place;
   final DateTime at;
 
-  String describe(String actorName) =>
-      subject == null ? '$actorName $verb' : '$actorName $verb “$subject”';
+  String describe(String actorName) {
+    if (subject == null) return '$actorName $verb';
+    final where = (place ?? '').trim();
+    return where.isEmpty
+        ? '$actorName $verb “$subject”'
+        : '$actorName $verb “$subject” to $where';
+  }
 }

@@ -13,8 +13,8 @@ class SplashScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      backgroundColor: KColors.cream,
+    return Scaffold(
+      backgroundColor: KColors.page,
       body: SafeArea(
         child: Stack(
           children: [
@@ -41,7 +41,7 @@ class SplashScreen extends StatelessWidget {
               right: KSpace.l,
               bottom: KSpace.l,
               child: Text(
-                'vayne™',
+                'vayne',
                 style: TextStyle(
                   fontSize: 13,
                   height: 1.5,

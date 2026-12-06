@@ -22,17 +22,17 @@ class StaticCheck extends StatelessWidget {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: done ? KColors.burgundy : KColors.cream,
+          color: done ? KColors.accentFill : KColors.cream,
           borderRadius: BorderRadius.circular(KRadius.checkbox),
           border: Border.all(
-            color: done ? KColors.burgundy : KColors.charcoal55,
+            color: done ? KColors.accentFill : KColors.charcoal55,
           ),
         ),
         child: done
             ? Icon(
                 LucideIcons.check,
                 size: size * 0.67,
-                color: KColors.offWhite,
+                color: KColors.onAccent,
               )
             : null,
       ),
@@ -145,10 +145,17 @@ class _LinkChip extends StatelessWidget {
       children: [
         Icon(linkIcon(link), size: 13, color: KColors.mutedGray),
         const SizedBox(width: 4),
-        Text(
-          linkDomain(link),
-          style: style.copyWith(
-            color: onTap == null ? KColors.mutedGray : KColors.burgundy,
+        // Shortens rather than running off the card: a long domain used
+        // to overflow, and in a release build that is silently clipped —
+        // in the shared picture, too.
+        Flexible(
+          child: Text(
+            linkDomain(link),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style.copyWith(
+              color: onTap == null ? KColors.mutedGray : KColors.burgundy,
+            ),
           ),
         ),
       ],
@@ -183,11 +190,13 @@ class SnapshotSectionView extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: KSpace.s),
           child: Row(
             children: [
-              Text(
-                section.emoji,
-                style: const TextStyle(fontSize: 18, height: 1.2),
-              ),
-              const SizedBox(width: KSpace.xs),
+              if (section.emoji.trim().isNotEmpty) ...[
+                Text(
+                  section.emoji,
+                  style: const TextStyle(fontSize: 18, height: 1.2),
+                ),
+                const SizedBox(width: KSpace.xs),
+              ],
               Expanded(
                 child: Text(
                   section.name,

@@ -20,6 +20,7 @@ import 'invite_screen.dart';
 import 'point_detail_screen.dart';
 import 'point_form_sheet.dart';
 import 'section_sheet.dart';
+import 'members_sheet.dart';
 import 'share_screen.dart';
 
 class BoardScreen extends StatefulWidget {
@@ -170,28 +171,45 @@ class _BoardScreenState extends State<BoardScreen> {
                 tooltip: 'Back',
                 onPressed: () => Navigator.of(context).maybePop(),
               ),
-              titleWidget: Row(
-                children: [
-                  EmojiTile(
-                    emoji: group.emoji,
-                    size: 32,
-                    radius: KRadius.tile,
+              // The title is the way in to who else is here. It is the
+              // question people ask mid-conversation, and the name is
+              // where they already look for the answer.
+              titleWidget: Pressable(
+                onTap: () => showMembersSheet(context, group.id),
+                child: Semantics(
+                  button: true,
+                  label: '${group.name}, see who is in this group',
+                  child: Row(
+                    children: [
+                      EmojiTile(
+                        emoji: group.emoji,
+                        fallback: group.name,
+                        size: 32,
+                        radius: KRadius.tile,
+                      ),
+                      const SizedBox(width: KSpace.s),
+                      Flexible(
+                        child: Text(
+                          group.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: KText.appBarTitle,
+                        ),
+                      ),
+                      const SizedBox(width: KSpace.xs),
+                      Icon(
+                        LucideIcons.chevronDown,
+                        size: 16,
+                        color: KColors.mutedGray,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: KSpace.s),
-                  Expanded(
-                    child: Text(
-                      group.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: KText.appBarTitle,
-                    ),
-                  ),
-                ],
+                ),
               ),
               actions: [
                 AppBarIconButton(
                   icon: LucideIcons.share2,
-                  tooltip: 'Share a view link',
+                  tooltip: 'Share this list',
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => ShareScreen(groupId: group.id),
@@ -431,6 +449,10 @@ class _SectionBody extends StatelessWidget {
         author: state.user(point.createdBy),
         authorLabel: state.displayName(point.createdBy),
         commentCount: state.commentCount(point.id),
+        assignee: point.isAssigned ? state.user(point.assignedTo!) : null,
+        assigneeLabel: point.isAssigned
+            ? state.displayName(point.assignedTo!)
+            : null,
         onToggle: () => onTick(point),
         onOpen: () => onOpen(point),
         trailing: trailing,
@@ -707,7 +729,7 @@ class _DoneBlock extends StatelessWidget {
                   color: KColors.charcoal,
                 ),
                 const SizedBox(width: KSpace.xs),
-                const Expanded(child: Text('Done', style: KText.body)),
+                Expanded(child: Text('Done', style: KText.body)),
                 Text(
                   '${points.length}',
                   style: KText.tabular(

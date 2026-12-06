@@ -34,17 +34,17 @@ class KCheckbox extends StatelessWidget {
               width: 18,
               height: 18,
               decoration: BoxDecoration(
-                color: value ? KColors.burgundy : KColors.cream,
+                color: value ? KColors.accentFill : KColors.cream,
                 borderRadius: BorderRadius.circular(KRadius.checkbox),
                 border: Border.all(
-                  color: value ? KColors.burgundy : KColors.charcoal55,
+                  color: value ? KColors.accentFill : KColors.charcoal55,
                 ),
               ),
               child: value
-                  ? const Icon(
+                  ? Icon(
                       LucideIcons.check,
                       size: 12,
-                      color: KColors.offWhite,
+                      color: KColors.onAccent,
                     )
                   : null,
             ),
@@ -79,7 +79,7 @@ class KSwitch extends StatelessWidget {
               height: 20,
               padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
-                color: value ? KColors.burgundy : KColors.charcoal55,
+                color: value ? KColors.accentFill : KColors.charcoal55,
                 borderRadius: BorderRadius.circular(KRadius.pill),
               ),
               child: AnimatedAlign(
@@ -89,8 +89,8 @@ class KSwitch extends StatelessWidget {
                 child: Container(
                   width: 16,
                   height: 16,
-                  decoration: const BoxDecoration(
-                    color: KColors.offWhite,
+                  decoration: BoxDecoration(
+                    color: KColors.onAccent,
                     shape: BoxShape.circle,
                   ),
                 ),

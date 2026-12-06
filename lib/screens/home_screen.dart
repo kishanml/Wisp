@@ -11,11 +11,13 @@ import '../widgets/avatar.dart';
 import '../widgets/buttons.dart';
 import '../widgets/fields.dart';
 import '../widgets/sheet.dart';
+import '../widgets/pressable.dart';
 import '../widgets/surfaces.dart';
 import '../widgets/toast.dart';
 import 'board_screen.dart';
 import 'create_group_screen.dart';
 import 'join_screen.dart';
+import 'profile_sheet.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -55,7 +57,17 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
-              actions: [if (me != null) Avatar(user: me, size: 36)],
+              actions: [
+                if (me != null)
+                  Pressable(
+                    onTap: () => showProfileSheet(context),
+                    child: Semantics(
+                      button: true,
+                      label: 'You, ${me.name}',
+                      child: Avatar(user: me, size: 36),
+                    ),
+                  ),
+              ],
             ),
             Expanded(
               child: ListView(
@@ -66,7 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   KSpace.l,
                 ),
                 children: [
-                  const Text('Your groups', style: KText.screenTitle),
+                  Text('Your groups', style: KText.screenTitle),
                   const SizedBox(height: 2),
                   Text(
                     pluralise(groups.length, 'group', 'groups'),
@@ -134,7 +146,7 @@ class _GroupCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              EmojiTile(emoji: group.emoji, size: 48),
+              EmojiTile(emoji: group.emoji, fallback: group.name, size: 48),
               const SizedBox(width: KSpace.sm),
               Expanded(
                 child: Column(
@@ -147,8 +159,7 @@ class _GroupCard extends StatelessWidget {
                       style: KText.appBarTitle,
                     ),
                     Text(
-                      '${joinedLabel(group.memberCount, group.maxPeople)} · '
-                      '${state.groupOpenCount(group.id)} open',
+                      joinedLabel(group.memberCount, group.maxPeople),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: KText.tabular(
@@ -159,7 +170,7 @@ class _GroupCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: KSpace.xs),
-              const Icon(
+              Icon(
                 LucideIcons.chevronRight,
                 size: 20,
                 color: KColors.mutedGray,

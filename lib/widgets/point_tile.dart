@@ -17,6 +17,8 @@ class PointTile extends StatelessWidget {
     required this.author,
     required this.authorLabel,
     required this.commentCount,
+    required this.assignee,
+    this.assigneeLabel,
     required this.onToggle,
     required this.onOpen,
     this.trailing,
@@ -24,6 +26,13 @@ class PointTile extends StatelessWidget {
 
   final Point point;
   final AppUser author;
+
+  /// Whose job this is, or null when it is nobody's.
+  final AppUser? assignee;
+
+  /// "You" when it is yours, like [authorLabel]. Falls back to the
+  /// assignee's name.
+  final String? assigneeLabel;
 
   /// "You" for your own points.
   final String authorLabel;
@@ -57,16 +66,16 @@ class PointTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      point.title,
-                      style: KText.body.copyWith(height: 1.35),
-                    ),
+                    Text(point.title, style: KText.body.copyWith(height: 1.35)),
                     const SizedBox(height: 2),
                     _MetaRow(
                       author: author,
                       authorLabel: authorLabel,
                       link: point.link,
                       commentCount: commentCount,
+                      assignee: assignee,
+                      assigneeLabel: assigneeLabel,
+                      reactions: point.reactionsByEmoji,
                     ),
                   ],
                 ),
@@ -86,12 +95,18 @@ class _MetaRow extends StatelessWidget {
     required this.authorLabel,
     required this.link,
     required this.commentCount,
+    required this.assignee,
+    required this.assigneeLabel,
+    required this.reactions,
   });
 
   final AppUser author;
   final String authorLabel;
   final String? link;
   final int commentCount;
+  final AppUser? assignee;
+  final String? assigneeLabel;
+  final Map<String, List<String>> reactions;
 
   @override
   Widget build(BuildContext context) {
@@ -102,21 +117,54 @@ class _MetaRow extends StatelessWidget {
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Avatar(user: author, size: 16),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                authorLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: style,
+        if (assignee != null)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(LucideIcons.userCheck, size: 13, color: KColors.burgundy),
+              const SizedBox(width: 4),
+              Avatar(user: assignee!, size: 16),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  assigneeLabel ?? assignee!.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style.copyWith(color: KColors.burgundy),
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        for (final entry in reactions.entries)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(entry.key, style: const TextStyle(fontSize: 12, height: 1)),
+              if (entry.value.length > 1) ...[
+                const SizedBox(width: 2),
+                Text('${entry.value.length}', style: KText.tabular(style)),
+              ],
+            ],
+          ),
+        // The author, unless they are also the one doing it — then the
+        // assignee above already names them, and saying it twice read
+        // as "Sid Sid".
+        if (assignee == null || assignee!.uid != author.uid)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Avatar(user: author, size: 16),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  authorLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
+              ),
+            ],
+          ),
         if (link != null && link!.isNotEmpty)
           Row(
             mainAxisSize: MainAxisSize.min,
@@ -137,7 +185,7 @@ class _MetaRow extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 LucideIcons.messageCircle,
                 size: 13,
                 color: KColors.mutedGray,
@@ -211,13 +259,9 @@ class DragGrip extends StatelessWidget {
   const DragGrip({super.key});
 
   @override
-  Widget build(BuildContext context) => const SizedBox(
+  Widget build(BuildContext context) => SizedBox(
     width: 44,
     height: 44,
-    child: Icon(
-      LucideIcons.gripVertical,
-      size: 18,
-      color: KColors.charcoal40,
-    ),
+    child: Icon(LucideIcons.gripVertical, size: 18, color: KColors.charcoal40),
   );
 }

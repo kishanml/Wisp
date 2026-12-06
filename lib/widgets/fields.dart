@@ -91,7 +91,7 @@ class _KFieldState extends State<KField> {
             border: Border.all(color: borderColor),
             borderRadius: BorderRadius.circular(KRadius.control),
             boxShadow: _focused && !hasError
-                ? const [
+                ? [
                     BoxShadow(color: KColors.burgundy60, spreadRadius: 2),
                   ]
                 : null,
@@ -161,12 +161,18 @@ class ComposerField extends StatefulWidget {
     super.key,
     required this.controller,
     required this.placeholder,
+    this.focusNode,
     this.onSubmitted,
     this.onChanged,
   });
 
   final TextEditingController controller;
   final String placeholder;
+
+  /// Supply one when the screen needs to move focus itself — swapping
+  /// the system keyboard for an emoji panel, say. Owned by the caller.
+  final FocusNode? focusNode;
+
   final ValueChanged<String>? onSubmitted;
   final ValueChanged<String>? onChanged;
 
@@ -175,16 +181,19 @@ class ComposerField extends StatefulWidget {
 }
 
 class _ComposerFieldState extends State<ComposerField> {
-  late final FocusNode _focus = FocusNode()..addListener(_onFocusChange);
+  late final FocusNode _owned = FocusNode();
+  late final FocusNode _focus = (widget.focusNode ?? _owned)
+    ..addListener(_onFocusChange);
   bool _focused = false;
 
   void _onFocusChange() => setState(() => _focused = _focus.hasFocus);
 
   @override
   void dispose() {
-    _focus
-      ..removeListener(_onFocusChange)
-      ..dispose();
+    // Only the listener comes off a node somebody else owns; disposing
+    // it here would pull it out from under them.
+    _focus.removeListener(_onFocusChange);
+    _owned.dispose();
     super.dispose();
   }
 
@@ -205,7 +214,7 @@ class _ComposerFieldState extends State<ComposerField> {
         ),
         borderRadius: BorderRadius.circular(KRadius.pill),
         boxShadow: _focused
-            ? const [BoxShadow(color: KColors.burgundy60, spreadRadius: 2)]
+            ? [BoxShadow(color: KColors.burgundy60, spreadRadius: 2)]
             : null,
       ),
       child: Center(

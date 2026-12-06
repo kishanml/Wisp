@@ -4,15 +4,15 @@ import 'package:provider/provider.dart';
 
 import '../core/failures.dart';
 import '../core/theme.dart';
-import '../data/templates.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../widgets/buttons.dart';
 import '../widgets/controls.dart';
-import '../widgets/emoji_grid.dart';
+import '../widgets/emoji_field.dart';
 import '../widgets/fields.dart';
 import '../widgets/pressable.dart';
 import '../widgets/surfaces.dart';
+import 'board_screen.dart';
 import 'invite_screen.dart';
 
 class CreateGroupScreen extends StatefulWidget {
@@ -24,13 +24,10 @@ class CreateGroupScreen extends StatefulWidget {
 
 class _CreateGroupScreenState extends State<CreateGroupScreen> {
   final _name = TextEditingController();
-  String _emoji = kGroupEmoji.first;
+  String _emoji = '';
   GroupTemplate _template = GroupTemplate.trip;
   int _maxPeople = 6;
   bool _busy = false;
-
-  /// Once someone picks an emoji themselves, templates stop changing it.
-  bool _emojiChosen = false;
 
   @override
   void dispose() {
@@ -41,7 +38,9 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
   void _pickTemplate(GroupTemplate template) {
     setState(() {
       _template = template;
-      if (!_emojiChosen) _emoji = template.emoji;
+      // The template no longer sets the emoji. It used to, which meant
+      // the default depended on which card happened to be selected and
+      // the note was never what you got.
       final fixed = template.fixedMaxPeople;
       if (fixed != null) _maxPeople = fixed;
     });
@@ -65,9 +64,13 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
       setState(() => _busy = false);
       return;
     }
+    // A list for one has nobody to invite, so it opens straight onto
+    // the list instead of the invite screen.
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
-        builder: (_) => InviteScreen(groupId: group!.id),
+        builder: (_) => group!.maxPeople == 1
+            ? BoardScreen(groupId: group!.id)
+            : InviteScreen(groupId: group!.id),
       ),
     );
   }
@@ -106,15 +109,12 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
                     onChanged: (_) => setState(() {}),
                   ),
                   const SizedBox(height: KSpace.l + 4),
-                  Text('Emoji', style: KText.small),
+                  Text('Emoji · optional', style: KText.small),
                   const SizedBox(height: KSpace.xs),
-                  EmojiGrid(
-                    options: kGroupEmoji,
-                    selected: _emoji,
-                    onSelected: (emoji) => setState(() {
-                      _emoji = emoji;
-                      _emojiChosen = true;
-                    }),
+                  EmojiField(
+                    emoji: _emoji,
+                    name: _name.text,
+                    onChanged: (emoji) => setState(() => _emoji = emoji),
                   ),
                   const SizedBox(height: KSpace.l + 4),
                   Text('Template', style: KText.small),
@@ -128,11 +128,13 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Max people', style: KText.body),
+                              Text('Max people', style: KText.body),
                               Text(
                                 _template.fixedMaxPeople != null
                                     ? 'A couple is just the two of you.'
-                                    : 'The link stops working once '
+                                    : _maxPeople == 1
+                                    ? 'Just you. A list nobody else joins.'
+                                    : 'The code stops working once '
                                           '$_maxPeople people have joined.',
                                 style: KText.caption.copyWith(
                                   color: KColors.mutedGray,
@@ -153,7 +155,8 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
                         else
                           KStepper(
                             value: _maxPeople,
-                            min: 2,
+                            // One is a list that is just yours.
+                            min: 1,
                             max: 50,
                             onChanged: (value) =>
                                 setState(() => _maxPeople = value),
@@ -239,7 +242,9 @@ class _TemplateCard extends StatelessWidget {
       child: AnimatedContainer(
         duration: KMotion.fast,
         curve: KMotion.curve,
-        constraints: const BoxConstraints(minHeight: 104),
+        // No fixed minimum: each row is an IntrinsicHeight that already
+        // matches its two cards. The old 104 made room for an emoji
+        // line above the name, and without it left a blank band below.
         padding: const EdgeInsets.all(KSpace.sm),
         decoration: BoxDecoration(
           color: selected ? KColors.burgundy08 : KColors.cream,
@@ -251,11 +256,6 @@ class _TemplateCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              template.emoji,
-              style: const TextStyle(fontSize: 22, height: 1.2),
-            ),
-            const SizedBox(height: KSpace.xs),
             Text(
               template.label,
               style: KText.body.copyWith(fontWeight: FontWeight.w600),

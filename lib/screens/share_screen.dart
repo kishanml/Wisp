@@ -5,8 +5,8 @@ import 'package:provider/provider.dart';
 import 'package:screenshot/screenshot.dart';
 import 'package:share_plus/share_plus.dart' hide Share;
 
+import '../core/app_links.dart';
 import '../core/failures.dart';
-import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../services/share_service.dart';
@@ -18,9 +18,16 @@ import '../widgets/share_image_card.dart';
 import '../widgets/surfaces.dart';
 import '../widgets/toast.dart';
 
-/// Share → View link. Picks what the link shows, creates it, keeps the
-/// copy fresh, and hands the board to the system share sheet as a link,
-/// a picture or plain text.
+/// Share → a picture or the text of the board.
+///
+/// There is no web link for now. A link let somebody read the list in a
+/// browser without the app; until there is a site to send them to, the
+/// way to see a list properly is to have the app. What leaves the phone
+/// is a picture or text, and both say where to get it.
+///
+/// Both are built from the live board every time. They used to come
+/// from the stored copy behind the view link, which could be stale, or
+/// cut down to whichever single section the link had been set to.
 class ShareScreen extends StatefulWidget {
   const ShareScreen({super.key, required this.groupId});
 
@@ -33,136 +40,120 @@ class ShareScreen extends StatefulWidget {
 class _ShareScreenState extends State<ShareScreen> {
   final _screenshot = ScreenshotController();
 
-  /// What the link will show, before one exists. Once it does, the share
-  /// document is the source of truth.
-  List<String> _pendingSections = const [kShareAll];
-  bool _pendingShowNames = true;
+  List<String> _scope = const [kShareAll];
+  bool _showNames = true;
   bool _busy = false;
+
+  /// The longest side a picture may have, in pixels. Above roughly 8000
+  /// some phones cannot draw an image at all.
+  static const _maxPixels = 7600.0;
+
+  ShareSnapshot? _snapshot(AppState state) {
+    final group = state.groupById(widget.groupId);
+    if (group == null) return null;
+    final sections = state.sectionsOf(group.id);
+    return ShareService.buildSnapshot(
+      group: group,
+      sections: _scope.contains(kShareAll)
+          ? sections
+          : sections.where((s) => _scope.contains(s.id)).toList(),
+      points: state.pointsOfGroup(group.id),
+      showNames: _showNames,
+      nameOf: (uid) => state.user(uid).name,
+    );
+  }
 
   // ------------------------------------------------------------ behaviour
 
-  Future<void> _create() async {
-    final state = context.read<AppState>();
-    Share? share;
-    final ok = await guard(context, () async {
-      share = await state.createShare(
-        groupId: widget.groupId,
-        sectionIds: _pendingSections,
-        showNames: _pendingShowNames,
-      );
-    });
-    if (!mounted || !ok || share == null) return;
-    showToast(context, 'View link ready');
-  }
+  /// Renders one picture at its full height.
+  ///
+  /// It used to be laid out within the height of the screen, so a board
+  /// longer than one screenful was cut off at the bottom of the picture
+  /// and the rest of the lists never made it in. Now it is measured
+  /// first — a tiny, cheap render — and then captured whole, at the
+  /// sharpest resolution that stays inside what a phone can draw.
+  Future<Uint8List> _capture(Widget card) async {
+    const width = BoxConstraints(maxWidth: 360);
+    const probeRatio = 0.2;
+    final probe = await _screenshot.longWidgetToUiImage(
+      card,
+      pixelRatio: probeRatio,
+      constraints: width,
+      delay: const Duration(milliseconds: 10),
+    );
+    final logicalHeight = probe.height / probeRatio;
+    probe.dispose();
 
-  Future<void> _pickScope(Share? share, List<String> sectionIds) async {
-    if (share == null) {
-      setState(() => _pendingSections = sectionIds);
-      return;
-    }
-    final state = context.read<AppState>();
-    await guard(
-      context,
-      () => state.updateShare(share.token, sectionIds: sectionIds),
+    final ratio = (_maxPixels / logicalHeight).clamp(1.0, 3.0);
+    return _screenshot.captureFromLongWidget(
+      card,
+      pixelRatio: ratio,
+      constraints: width,
+      delay: const Duration(milliseconds: 20),
     );
   }
 
-  Future<void> _setShowNames(Share? share, bool value) async {
-    if (share == null) {
-      setState(() => _pendingShowNames = value);
-      return;
-    }
-    final state = context.read<AppState>();
-    await guard(
-      context,
-      () => state.updateShare(share.token, showNames: value),
-    );
-  }
-
-  Future<void> _refresh(Share share) async {
-    final state = context.read<AppState>();
-    final ok = await guard(context, () => state.refreshShare(share.token));
-    if (!mounted || !ok) return;
-    showToast(context, 'Shared copy updated');
-  }
-
-  Future<void> _toggleActive(Share share, bool active) async {
-    final state = context.read<AppState>();
-    final ok = await guard(
-      context,
-      () => state.setShareActive(share.token, active),
-    );
-    if (!mounted || !ok) return;
-    showToast(context, active ? 'View link is on' : 'View link is off');
-  }
-
-  Future<void> _newLink(Share share) async {
-    final state = context.read<AppState>();
-    final ok = await guard(
-      context,
-      () => state.rotateShareToken(share.token),
-    );
-    if (!mounted || !ok) return;
-    showToast(context, 'New link ready. The old one no longer works.');
-  }
-
-  Future<void> _copy(Share share) async {
-    await Clipboard.setData(ClipboardData(text: share.viewUrl));
-    if (!mounted) return;
-    showToast(context, 'Link copied');
-  }
-
-  Future<void> _shareLink(Share share) async {
-    await SharePlus.instance.share(
-      ShareParams(
-        text: 'Have a look at “${share.snapshot.groupName}” on Wisp: '
-            '${share.viewUrl}',
-        subject: share.snapshot.groupName,
-      ),
-    );
-  }
-
-  Future<void> _shareText(ShareSnapshot snapshot, {String? url}) async {
-    await SharePlus.instance.share(
-      ShareParams(
-        text: ShareService.asText(snapshot, url: url),
-        subject: snapshot.groupName,
-      ),
-    );
-  }
-
-  Future<void> _shareImage(ShareSnapshot snapshot, Share? share) async {
+  Future<void> _shareImage(ShareSnapshot snapshot) async {
     setState(() => _busy = true);
     try {
-      // Rendered off-screen, so nothing flashes on the board behind.
-      final bytes = await _screenshot.captureFromWidget(
-        ShareImageCard(
-          snapshot: snapshot,
-          section: share != null && !share.isWholeBoard
-              ? snapshot.sections.firstOrNull
-              : null,
-        ),
-        pixelRatio: 3,
-        delay: const Duration(milliseconds: 20),
-      );
-      if (!mounted) return;
+      await guard(context, () async {
+        final pages = ShareService.paginate(snapshot.sections);
+        final base = snapshot.groupName
+            .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-')
+            .replaceAll(RegExp(r'^-+|-+$'), '');
+        final stem = base.isEmpty ? 'wisp' : base;
 
-      final name =
-          '${snapshot.groupName.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-')}'
-          '-wisp.png';
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile.fromData(bytes, mimeType: 'image/png', name: name)],
-          fileNameOverrides: [name],
-          text: share == null
-              ? null
-              : 'Have a look at “${snapshot.groupName}” on Wisp: '
-                    '${share.viewUrl}',
-        ),
-      );
+        final files = <XFile>[];
+        final names = <String>[];
+        for (var i = 0; i < pages.length; i++) {
+          final bytes = await _capture(
+            ShareImageCard.framed(
+              ShareImageCard(
+                snapshot: snapshot,
+                sections: pages[i],
+                page: i + 1,
+                pageCount: pages.length,
+              ),
+            ),
+          );
+          final name = pages.length == 1
+              ? '$stem-wisp.png'
+              : '$stem-wisp-${i + 1}-of-${pages.length}.png';
+          files.add(XFile.fromData(bytes, mimeType: 'image/png', name: name));
+          names.add(name);
+        }
+
+        await SharePlus.instance.share(
+          ShareParams(
+            files: files,
+            fileNameOverrides: names,
+            text: '“${snapshot.groupName}”, shared from Wisp. $getTheAppLine',
+          ),
+        );
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _shareText(ShareSnapshot snapshot) async {
+    await guard(
+      context,
+      () => SharePlus.instance.share(
+        ShareParams(
+          text: ShareService.asText(snapshot),
+          subject: snapshot.groupName,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _copyText(ShareSnapshot snapshot) async {
+    await Clipboard.setData(
+      ClipboardData(text: ShareService.asText(snapshot)),
+    );
+    if (!mounted) return;
+    showToast(context, 'Copied. Paste it anywhere.');
   }
 
   // ---------------------------------------------------------------- build
@@ -171,26 +162,11 @@ class _ShareScreenState extends State<ShareScreen> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final group = state.groupById(widget.groupId);
-    if (group == null) return const Scaffold();
+    final snapshot = _snapshot(state);
+    if (group == null || snapshot == null) return const Scaffold();
 
-    final share = state.shareFor(group.id);
     final sections = state.sectionsOf(group.id);
-    final selected = share?.sectionIds ?? _pendingSections;
-    final showNames = share?.showNames ?? _pendingShowNames;
-
-    // What a link would show right now, used by the image and text
-    // actions even before a link exists.
-    final preview =
-        share?.snapshot ??
-        ShareService.buildSnapshot(
-          group: group,
-          sections: selected.contains(kShareAll)
-              ? sections
-              : sections.where((s) => selected.contains(s.id)).toList(),
-          points: state.pointsOfGroup(group.id),
-          showNames: showNames,
-          nameOf: (uid) => state.user(uid).name,
-        );
+    final pictures = ShareService.paginate(snapshot.sections).length;
 
     return Scaffold(
       body: SafeArea(
@@ -203,7 +179,7 @@ class _ShareScreenState extends State<ShareScreen> {
                 tooltip: 'Close',
                 onPressed: () => Navigator.of(context).pop(),
               ),
-              title: 'Share a view link',
+              title: 'Share this list',
             ),
             Expanded(
               child: ListView(
@@ -215,8 +191,8 @@ class _ShareScreenState extends State<ShareScreen> {
                 ),
                 children: [
                   Text(
-                    'Anyone with the link can read this list. They cannot '
-                    'add, tick or comment, and comments are never shown.',
+                    'Send it as a picture or as text. To see it live and '
+                    'add to it, people need the Wisp app.',
                     style: KText.small.copyWith(color: KColors.mutedGray),
                   ),
                   const SizedBox(height: KSpace.l),
@@ -224,8 +200,8 @@ class _ShareScreenState extends State<ShareScreen> {
                   const SizedBox(height: KSpace.xs),
                   _ScopePicker(
                     sections: sections,
-                    selected: selected,
-                    onPick: (ids) => _pickScope(share, ids),
+                    selected: _scope,
+                    onPick: (ids) => setState(() => _scope = ids),
                   ),
                   const SizedBox(height: KSpace.l),
                   KCard(
@@ -236,14 +212,14 @@ class _ShareScreenState extends State<ShareScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'Show who added each point',
                                 style: KText.body,
                               ),
                               Text(
-                                showNames
-                                    ? 'Names are in the shared copy.'
-                                    : 'The copy shows no names.',
+                                _showNames
+                                    ? 'Names are included.'
+                                    : 'No names are included.',
                                 style: KText.caption.copyWith(
                                   color: KColors.mutedGray,
                                 ),
@@ -252,26 +228,53 @@ class _ShareScreenState extends State<ShareScreen> {
                           ),
                         ),
                         KSwitch(
-                          value: showNames,
-                          onChanged: (value) => _setShowNames(share, value),
+                          value: _showNames,
+                          onChanged: (value) =>
+                              setState(() => _showNames = value),
                         ),
                       ],
                     ),
                   ),
-                  if (share != null) ...[
-                    const SizedBox(height: KSpace.l),
-                    _LinkCard(
-                      share: share,
-                      onCopy: () => _copy(share),
-                      onRefresh: () => _refresh(share),
+                  const SizedBox(height: KSpace.l),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Preview', style: KText.small),
+                      const SizedBox(width: KSpace.sm),
+                      // Wraps rather than running off the edge with large
+                      // text — and it is worth keeping whole, since it
+                      // says how many pictures a long board becomes.
+                      Expanded(
+                        child: Text(
+                          _countLine(snapshot, pictures),
+                          textAlign: TextAlign.end,
+                          style: KText.tabular(
+                            KText.caption,
+                          ).copyWith(color: KColors.mutedGray),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: KSpace.xs),
+                  // Exactly what will be sent, every list in it, so
+                  // nobody has to wonder whether the bottom got cut off.
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(KRadius.card),
+                    child: DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(KRadius.card),
+                        border: Border.all(color: KColors.lightCream),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.topCenter,
+                        child: ShareImageCard.framed(
+                          ShareImageCard(snapshot: snapshot),
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: KSpace.l),
-                    _LinkControls(
-                      share: share,
-                      onToggle: (value) => _toggleActive(share, value),
-                      onNewLink: () => _newLink(share),
-                    ),
-                  ],
+                  ),
                 ],
               ),
             ),
@@ -282,34 +285,28 @@ class _ShareScreenState extends State<ShareScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (share == null)
-              PrimaryButton(
-                label: 'Create view link',
-                onPressed: _busy ? null : _create,
-              )
-            else
-              PrimaryButton(
-                label: 'Share link',
-                onPressed: _busy ? null : () => _shareLink(share),
-              ),
+            PrimaryButton(
+              label: _busy
+                  ? 'Preparing…'
+                  : pictures == 1
+                  ? 'Share as image'
+                  : 'Share as $pictures images',
+              onPressed: _busy ? null : () => _shareImage(snapshot),
+            ),
             const SizedBox(height: KSpace.s),
             Row(
               children: [
                 Expanded(
                   child: GhostButton(
-                    label: 'Share as image',
-                    onPressed: _busy
-                        ? null
-                        : () => _shareImage(preview, share),
+                    label: 'Share as text',
+                    onPressed: _busy ? null : () => _shareText(snapshot),
                   ),
                 ),
                 const SizedBox(width: KSpace.s),
                 Expanded(
                   child: GhostButton(
-                    label: 'Share as text',
-                    onPressed: _busy
-                        ? null
-                        : () => _shareText(preview, url: share?.viewUrl),
+                    label: 'Copy text',
+                    onPressed: _busy ? null : () => _copyText(snapshot),
                   ),
                 ),
               ],
@@ -318,6 +315,16 @@ class _ShareScreenState extends State<ShareScreen> {
         ),
       ),
     );
+  }
+
+  /// "3 lists · 16 points", and how many pictures that makes.
+  static String _countLine(ShareSnapshot snapshot, int pictures) {
+    final lists = snapshot.sections.length;
+    final points = snapshot.pointCount;
+    final base =
+        '$lists ${lists == 1 ? 'list' : 'lists'} · '
+        '$points ${points == 1 ? 'point' : 'points'}';
+    return pictures == 1 ? base : '$base · $pictures pictures';
   }
 }
 
@@ -379,10 +386,10 @@ class _ScopeChip extends StatelessWidget {
           vertical: KSpace.xs,
         ),
         decoration: BoxDecoration(
-          color: selected ? KColors.burgundy : KColors.cream,
+          color: selected ? KColors.accentFill : KColors.cream,
           borderRadius: BorderRadius.circular(KRadius.pill),
           border: Border.all(
-            color: selected ? KColors.burgundy : KColors.lightCream,
+            color: selected ? KColors.accentFill : KColors.lightCream,
           ),
         ),
         child: Row(
@@ -391,154 +398,11 @@ class _ScopeChip extends StatelessWidget {
             Text(
               label,
               style: KText.small.copyWith(
-                color: selected ? KColors.offWhite : KColors.charcoal,
+                color: selected ? KColors.onAccent : KColors.charcoal,
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _LinkCard extends StatelessWidget {
-  const _LinkCard({
-    required this.share,
-    required this.onCopy,
-    required this.onRefresh,
-  });
-
-  final Share share;
-  final VoidCallback onCopy;
-  final VoidCallback onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    return KCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(KSpace.sm),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'View link',
-                        style: KText.small.copyWith(
-                          color: KColors.mutedGray,
-                        ),
-                      ),
-                      Text(
-                        share.viewLink,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: KText.body,
-                      ),
-                    ],
-                  ),
-                ),
-                AppBarIconButton(
-                  icon: LucideIcons.copy,
-                  tooltip: 'Copy link',
-                  onPressed: onCopy,
-                ),
-              ],
-            ),
-          ),
-          const KDivider(),
-          Padding(
-            padding: const EdgeInsets.all(KSpace.sm),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Updated ${relativeTime(share.updatedAt)}',
-                        style: KText.body,
-                      ),
-                      Text(
-                        'Edits stay private until you update the copy.',
-                        style: KText.caption.copyWith(
-                          color: KColors.mutedGray,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: KSpace.xs),
-                GhostButton(
-                  label: 'Update copy',
-                  small: true,
-                  onPressed: onRefresh,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LinkControls extends StatelessWidget {
-  const _LinkControls({
-    required this.share,
-    required this.onToggle,
-    required this.onNewLink,
-  });
-
-  final Share share;
-  final ValueChanged<bool> onToggle;
-  final VoidCallback onNewLink;
-
-  @override
-  Widget build(BuildContext context) {
-    return KCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(KSpace.sm, 4, 4, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    share.active ? 'Link is on' : 'Link is off',
-                    style: KText.body,
-                  ),
-                ),
-                KSwitch(value: share.active, onChanged: onToggle),
-              ],
-            ),
-          ),
-          const KDivider(),
-          Padding(
-            padding: const EdgeInsets.all(KSpace.sm),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'A new link stops the old one working.',
-                    style: KText.caption.copyWith(color: KColors.mutedGray),
-                  ),
-                ),
-                const SizedBox(width: KSpace.xs),
-                GhostButton(
-                  label: 'New link',
-                  small: true,
-                  onPressed: onNewLink,
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

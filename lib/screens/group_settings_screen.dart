@@ -5,13 +5,12 @@ import 'package:provider/provider.dart';
 import '../core/failures.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
-import '../data/templates.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../widgets/avatar.dart';
 import '../widgets/buttons.dart';
 import '../widgets/controls.dart';
-import '../widgets/emoji_grid.dart';
+import '../widgets/emoji_field.dart';
 import '../widgets/fields.dart';
 import '../widgets/sheet.dart';
 import '../widgets/surfaces.dart';
@@ -39,14 +38,14 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
     final state = context.read<AppState>();
     final ok = await guard(context, () => state.setInviteActive(group.id, on));
     if (!mounted || !ok) return;
-    showToast(context, on ? 'Invite link is on' : 'Invite link is off');
+    showToast(context, on ? 'Invite code is on' : 'Invite code is off');
   }
 
-  Future<void> _newLink(Group group) async {
+  Future<void> _newCode(Group group) async {
     final state = context.read<AppState>();
     final ok = await guard(context, () => state.rotateInviteCode(group.id));
     if (!mounted || !ok) return;
-    showToast(context, 'New link ready. The old one no longer works.');
+    showToast(context, 'New code ready. The old one no longer works.');
   }
 
   Future<void> _removeMember(Group group, AppUser member) async {
@@ -124,16 +123,16 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                   ),
                   if (isOwner) ...[
                     const SizedBox(height: KSpace.l + 4),
-                    Text('Emoji', style: KText.small),
+                    Text('Emoji · optional', style: KText.small),
                     const SizedBox(height: KSpace.xs),
-                    EmojiGrid(
-                      options: kGroupEmoji,
-                      selected: group.emoji,
-                      onSelected: (emoji) =>
+                    EmojiField(
+                      emoji: group.emoji,
+                      name: group.name,
+                      onChanged: (emoji) =>
                           state.setGroupEmoji(group.id, emoji),
                     ),
                     const SizedBox(height: KSpace.l + 4),
-                    Text('Invite link', style: KText.small),
+                    Text('Invite code', style: KText.small),
                     const SizedBox(height: KSpace.xs),
                     KCard(
                       padding: EdgeInsets.zero,
@@ -151,8 +150,8 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                                 Expanded(
                                   child: Text(
                                     group.inviteActive
-                                        ? 'Link is on'
-                                        : 'Link is off',
+                                        ? 'People can join with the code'
+                                        : 'Joining is turned off',
                                     style: KText.body,
                                   ),
                                 ),
@@ -173,14 +172,9 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
+                                      Text(group.code, style: KText.code),
                                       Text(
-                                        group.inviteLink,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: KText.body,
-                                      ),
-                                      Text(
-                                        'A new link stops the old one '
+                                        'A new code stops the old one '
                                         'working.',
                                         style: KText.caption.copyWith(
                                           color: KColors.mutedGray,
@@ -191,9 +185,9 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                                 ),
                                 const SizedBox(width: KSpace.xs),
                                 GhostButton(
-                                  label: 'New link',
+                                  label: 'New code',
                                   small: true,
-                                  onPressed: () => _newLink(group),
+                                  onPressed: () => _newCode(group),
                                 ),
                               ],
                             ),
@@ -209,7 +203,7 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('Max people', style: KText.body),
+                                Text('Max people', style: KText.body),
                                 Text(
                                   joinedLabel(
                                     group.memberCount,
@@ -237,8 +231,8 @@ class _GroupSettingsScreenState extends State<GroupSettingsScreen> {
                             KStepper(
                               value: group.maxPeople,
                               // Never below the number of people already in.
-                              min: group.memberCount < 2
-                                  ? 2
+                              min: group.memberCount < 1
+                                  ? 1
                                   : group.memberCount,
                               max: 50,
                               onChanged: (value) =>

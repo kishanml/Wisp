@@ -10,6 +10,9 @@ import '../models/models.dart';
 import '../state/app_state.dart';
 import '../widgets/avatar.dart';
 import '../widgets/buttons.dart';
+import '../widgets/emoji_keyboard.dart';
+import 'assignee_sheet.dart';
+import '../widgets/reactions.dart';
 import '../widgets/controls.dart';
 import '../widgets/fields.dart';
 import '../widgets/pressable.dart';
@@ -28,6 +31,8 @@ class PointDetailScreen extends StatefulWidget {
 
 class _PointDetailScreenState extends State<PointDetailScreen> {
   final _composer = TextEditingController();
+  final _composerFocus = FocusNode();
+  bool _emojiOpen = false;
 
   /// Held so `dispose` can reach the store: looking an ancestor up once
   /// the element is deactivated is not safe.
@@ -45,7 +50,53 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
   void dispose() {
     _state.unwatchPoint(widget.pointId);
     _composer.dispose();
+    _composerFocus.dispose();
     super.dispose();
+  }
+
+  /// Swaps the system keyboard for the emoji panel and back.
+  ///
+  /// Both cannot share the bottom of the screen, so opening one closes
+  /// the other — the same trade every messaging app makes.
+  void _toggleEmoji() {
+    setState(() => _emojiOpen = !_emojiOpen);
+    if (_emojiOpen) {
+      _composerFocus.unfocus();
+    } else {
+      _composerFocus.requestFocus();
+    }
+  }
+
+  /// Puts an emoji where the cursor is, rather than always at the end:
+  /// people go back and add one mid-sentence.
+  void _insertEmoji(String emoji) {
+    final value = _composer.value;
+    final selection = value.selection;
+    final start = selection.isValid ? selection.start : value.text.length;
+    final end = selection.isValid ? selection.end : value.text.length;
+
+    setState(() {
+      _composer.value = TextEditingValue(
+        text: value.text.replaceRange(start, end, emoji),
+        selection: TextSelection.collapsed(offset: start + emoji.length),
+      );
+    });
+  }
+
+  Future<void> _assign(Point point) async {
+    final state = context.read<AppState>();
+    final picked = await showAssigneeSheet(
+      context,
+      groupId: point.groupId,
+      current: point.assignedTo,
+    );
+    if (picked == null || !mounted) return;
+    // The sheet answers with an empty string for "nobody", which is a
+    // real choice; null only ever means it was dismissed.
+    await guard(
+      context,
+      () => state.assignPoint(point.id, picked.isEmpty ? null : picked),
+    );
   }
 
   Future<void> _comment() async {
@@ -156,6 +207,15 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                         : state.user(point.doneBy!).name,
                     onToggle: () => state.setDone(point.id, !point.done),
                   ),
+                  const SizedBox(height: KSpace.sm),
+                  ReactionBar(
+                    reactions: point.reactionsByEmoji,
+                    myUid: state.myUid,
+                    onReact: (emoji) => guard(
+                      context,
+                      () => state.reactToPoint(point.id, emoji),
+                    ),
+                  ),
                   if (point.hasNote) ...[
                     const SizedBox(height: KSpace.m),
                     Text(
@@ -166,6 +226,38 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                   const SizedBox(height: KSpace.l),
                   _InfoCard(
                     rows: [
+                      _InfoRow(
+                        icon: point.isAssigned
+                            ? LucideIcons.userCheck
+                            : LucideIcons.userPlus,
+                        onTap: () => _assign(point),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                point.isAssigned
+                                    ? (point.assignedTo == state.myUid
+                                          ? 'Yours to do'
+                                          : '${state.user(point.assignedTo!).name} '
+                                                'is doing this')
+                                    : 'Nobody is doing this',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: KText.bodyS.copyWith(
+                                  color: point.isAssigned
+                                      ? KColors.charcoal
+                                      : KColors.mutedGray,
+                                ),
+                              ),
+                            ),
+                            if (point.isAssigned)
+                              Avatar(
+                                user: state.user(point.assignedTo!),
+                                size: 22,
+                              ),
+                          ],
+                        ),
+                      ),
                       if (local != null)
                         _InfoRow(
                           icon: LucideIcons.calendar,
@@ -190,7 +282,7 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
                                   ),
                                 ),
                               ),
-                              const Icon(
+                              Icon(
                                 LucideIcons.externalLink,
                                 size: 16,
                                 color: KColors.mutedGray,
@@ -244,26 +336,38 @@ class _PointDetailScreenState extends State<PointDetailScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: KBottomBar(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: ComposerField(
-                controller: _composer,
-                placeholder: 'Add a comment…',
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _comment(),
-              ),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          KBottomBar(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                AppBarIconButton(
+                  icon: _emojiOpen ? LucideIcons.keyboard : LucideIcons.smile,
+                  tooltip: _emojiOpen ? 'Keyboard' : 'Emoji',
+                  onPressed: _toggleEmoji,
+                ),
+                Expanded(
+                  child: ComposerField(
+                    controller: _composer,
+                    focusNode: _composerFocus,
+                    placeholder: 'Add a comment…',
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => _comment(),
+                  ),
+                ),
+                const SizedBox(width: KSpace.xs),
+                BrandIconButton(
+                  icon: LucideIcons.arrowUp,
+                  tooltip: 'Post comment',
+                  onPressed: _composer.text.trim().isEmpty ? null : _comment,
+                ),
+              ],
             ),
-            const SizedBox(width: KSpace.xs),
-            BrandIconButton(
-              icon: LucideIcons.arrowUp,
-              tooltip: 'Post comment',
-              onPressed: _composer.text.trim().isEmpty ? null : _comment,
-            ),
-          ],
-        ),
+          ),
+          if (_emojiOpen) EmojiKeyboard(onPick: _insertEmoji),
+        ],
       ),
     );
   }

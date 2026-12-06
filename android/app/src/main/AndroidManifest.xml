@@ -3,6 +3,8 @@
          release build would have no network at all and every Firebase
          call would fail. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Android 13+ asks at runtime; without this the ask never appears. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
     <application
         android:label="Wisp"

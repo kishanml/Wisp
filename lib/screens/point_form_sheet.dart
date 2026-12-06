@@ -80,6 +80,10 @@ class _PointSheetState extends State<_PointSheet> {
     );
     if (picked == null) return;
     setState(() => _date = picked);
+    // The first date anybody sets is the first moment a reminder could
+    // matter, so that is when to ask. On launch there would be nothing
+    // to say yes to.
+    if (mounted) await context.read<AppState>().ensureRemindersAllowed();
   }
 
   Future<void> _pickTime() async {
@@ -160,6 +164,10 @@ class _PointSheetState extends State<_PointSheet> {
           controller: _title,
           placeholder: 'What should go on the list?',
           autofocus: !_isEdit,
+          // The keyboard's Enter key says "Next" and lands in the Note.
+          // Without this it said "Done" and just shut the keyboard, so
+          // moving on meant reaching up and tapping the next box.
+          textInputAction: TextInputAction.next,
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: KSpace.m),
@@ -178,6 +186,7 @@ class _PointSheetState extends State<_PointSheet> {
           hint: 'Optional',
           keyboardType: TextInputType.url,
           textCapitalization: TextCapitalization.none,
+          textInputAction: TextInputAction.done,
         ),
         const SizedBox(height: KSpace.m),
         Row(
@@ -287,7 +296,7 @@ class _PickerField extends StatelessWidget {
                 if (onClear != null)
                   Pressable(
                     onTap: onClear,
-                    child: const Padding(
+                    child: Padding(
                       padding: EdgeInsets.only(left: 4),
                       child: Icon(
                         LucideIcons.x,

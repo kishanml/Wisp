@@ -15,19 +15,36 @@ class ShareImageCard extends StatelessWidget {
   const ShareImageCard({
     super.key,
     required this.snapshot,
-    this.section,
+    this.sections,
+    this.page = 1,
+    this.pageCount = 1,
     this.width = 360,
   });
 
   final ShareSnapshot snapshot;
 
-  /// One section, or null for the whole board.
-  final SnapshotSection? section;
+  /// What this picture shows — one page of a long board. Null for all
+  /// of [snapshot], which is what a short board always is.
+  final List<SnapshotSection>? sections;
+
+  /// Which picture this is, when a board takes more than one.
+  final int page;
+  final int pageCount;
+
   final double width;
+
+  /// The picture is always drawn at this size of text, whatever the
+  /// sender's phone is set to, so what arrives looks the same for
+  /// everyone. It also keeps the measuring pass and the capture in
+  /// agreement about how tall the picture is.
+  static Widget framed(Widget card) => MediaQuery(
+    data: const MediaQueryData(textScaler: TextScaler.noScaling),
+    child: card,
+  );
 
   @override
   Widget build(BuildContext context) {
-    final sections = section == null ? snapshot.sections : [section!];
+    final shown = sections ?? snapshot.sections;
 
     return Material(
       color: KColors.cream,
@@ -56,27 +73,39 @@ class ShareImageCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          snapshot.groupEmoji,
-                          style: const TextStyle(fontSize: 22, height: 1.2),
-                        ),
-                        const SizedBox(width: KSpace.xs),
+                        if (snapshot.groupEmoji.trim().isNotEmpty) ...[
+                          Text(
+                            snapshot.groupEmoji,
+                            style: const TextStyle(fontSize: 22, height: 1.2),
+                          ),
+                          const SizedBox(width: KSpace.xs),
+                        ],
                         Expanded(
                           child: Text(
                             snapshot.groupName,
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: KText.inviteTitle,
                           ),
                         ),
+                        if (pageCount > 1)
+                          Text(
+                            '$page of $pageCount',
+                            style: KText.tabular(
+                              KText.small,
+                            ).copyWith(color: KColors.mutedGray),
+                          ),
                       ],
                     ),
                     const SizedBox(height: KSpace.m),
-                    for (final s in sections) ...[
+                    for (final s in shown) ...[
                       SnapshotSectionView(
                         section: s,
                         compact: true,
-                        showHeader: sections.length > 1 || section != null,
+                        // Always named. The group's name is the title, so
+                        // without this a shared packing list would not say
+                        // it was the packing list.
+                        showHeader: true,
                       ),
                       const SizedBox(height: KSpace.sm),
                     ],

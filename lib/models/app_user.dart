@@ -9,6 +9,16 @@ class AppUser {
   final String name;
   final String? photoUrl;
 
+  /// True when we actually know who this is.
+  ///
+  /// [unknownName] is what the app falls back to when neither Google
+  /// nor the account has a name to give. It is worth telling apart,
+  /// because a placeholder must never overwrite a real name that some
+  /// other copy of the same person still has.
+  bool get hasRealName => name.trim().isNotEmpty && name != unknownName;
+
+  static const String unknownName = 'Someone';
+
   /// The letter shown in the avatar circle.
   String get initial {
     final trimmed = name.trim();

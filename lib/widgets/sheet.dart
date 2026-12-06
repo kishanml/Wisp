@@ -37,7 +37,7 @@ Future<T?> showKSheet<T>({
                 opacity: t,
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 2, sigmaY: 2),
-                  child: const ColoredBox(color: KColors.scrim),
+                  child: ColoredBox(color: KColors.scrim),
                 ),
               ),
             ),

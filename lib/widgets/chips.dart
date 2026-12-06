@@ -27,7 +27,7 @@ class SectionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = selected ? KColors.offWhite : KColors.charcoal;
+    final foreground = selected ? KColors.onAccent : KColors.charcoal;
     return Pressable(
       onTap: onTap,
       child: SizedBox(
@@ -41,10 +41,10 @@ class SectionChip extends StatelessWidget {
               vertical: 4,
             ),
             decoration: BoxDecoration(
-              color: selected ? KColors.burgundy : KColors.cream,
+              color: selected ? KColors.accentFill : KColors.cream,
               borderRadius: BorderRadius.circular(KRadius.pill),
               border: Border.all(
-                color: selected ? KColors.burgundy : KColors.lightCream,
+                color: selected ? KColors.accentFill : KColors.lightCream,
               ),
             ),
             child: Row(
@@ -91,7 +91,7 @@ class AddSectionChip extends StatelessWidget {
           child: DashedBorder(
             color: KColors.charcoal55,
             radius: KRadius.pill,
-            child: const Padding(
+            child: Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: KSpace.sm,
                 vertical: 4,

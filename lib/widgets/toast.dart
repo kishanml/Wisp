@@ -96,7 +96,7 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
               vertical: KSpace.sm,
             ),
             decoration: BoxDecoration(
-              color: KColors.charcoal,
+              color: KColors.inverseSurface,
               borderRadius: BorderRadius.circular(KRadius.card),
               boxShadow: KShadows.focus,
             ),
@@ -105,32 +105,32 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                 Expanded(
                   child: Text(
                     widget.message,
-                    style: KText.small.copyWith(color: KColors.offWhite),
+                    style: KText.small.copyWith(color: KColors.onInverse),
                   ),
                 ),
                 if (widget.onUndo != null)
                   Pressable(
                     onTap: widget.onUndo,
-                    child: const Padding(
+                    child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: KSpace.xs),
                       child: Text(
                         'Undo',
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: KColors.peach,
+                          color: KColors.inverseAccent,
                         ),
                       ),
                     ),
                   ),
                 Pressable(
                   onTap: widget.onDismiss,
-                  child: const Padding(
+                  child: Padding(
                     padding: EdgeInsets.only(left: KSpace.xs),
                     child: Icon(
                       LucideIcons.x,
                       size: 16,
-                      color: KColors.offWhite,
+                      color: KColors.onInverse,
                     ),
                   ),
                 ),

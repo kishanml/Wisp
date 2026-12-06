@@ -1,0 +1,11 @@
+{
+  "name": "wisp-functions",
+  "description": "Push notifications for Wisp",
+  "main": "index.js",
+  "engines": { "node": "20" },
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^6.1.1"
+  },
+  "private": true
+}

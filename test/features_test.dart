@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:wisp/app.dart';
+import 'package:wisp/widgets/emoji_keyboard.dart';
 import 'package:wisp/widgets/controls.dart';
 import 'package:wisp/widgets/sheet.dart';
 
@@ -238,33 +239,33 @@ void main() {
   });
 
   group("the owner's controls", () {
-    testWidgets('the invite link can be switched off and on', (tester) async {
+    testWidgets('joining by code can be switched off and on', (tester) async {
       await openBoard(tester);
       await tester.tap(find.byIcon(LucideIcons.settings));
       await tester.pumpAndSettle();
 
-      expect(find.text('Link is on'), findsOneWidget);
+      expect(find.text('People can join with the code'), findsOneWidget);
       await tester.tap(find.byType(KSwitch).first);
       await tester.pumpAndSettle();
 
-      expect(find.text('Invite link is off'), findsOneWidget);
-      expect(find.text('Link is off'), findsOneWidget);
+      expect(find.text('Invite code is off'), findsOneWidget);
+      expect(find.text('Joining is turned off'), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 4));
     });
 
-    testWidgets('a new link replaces the old code', (tester) async {
+    testWidgets('a new code replaces the old one', (tester) async {
       await openBoard(tester);
       await tester.tap(find.byIcon(LucideIcons.settings));
       await tester.pumpAndSettle();
 
-      expect(find.text('wisp.web.app/join/GOA4K2'), findsOneWidget);
-      await tester.tap(find.text('New link'));
+      expect(find.text('GOA4K2'), findsOneWidget);
+      await tester.tap(find.text('New code'));
       await tester.pumpAndSettle();
 
-      expect(find.text('New link ready. The old one no longer works.'),
+      expect(find.text('New code ready. The old one no longer works.'),
           findsOneWidget);
-      expect(find.text('wisp.web.app/join/GOA4K2'), findsNothing);
+      expect(find.text('GOA4K2'), findsNothing);
 
       await tester.pump(const Duration(seconds: 4));
     });
@@ -372,10 +373,11 @@ void main() {
       await tester.tap(find.byIcon(LucideIcons.ellipsis));
       await tester.pumpAndSettle();
 
-      // Reducing repetition in the chrome must not reduce the choice.
-      for (final emoji in ['📝', '🗓️', '🎬', '🎵', '🍤']) {
-        expect(find.text(emoji), findsOneWidget, reason: emoji);
-      }
+      // Reducing repetition in the chrome must not reduce the choice:
+      // the section's emoji is one tap from the whole panel.
+      await tester.tap(find.byIcon(LucideIcons.smilePlus).first);
+      await tester.pumpAndSettle();
+      expect(find.byType(EmojiKeyboard), findsOneWidget);
     });
   });
 

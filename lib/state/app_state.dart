@@ -8,6 +8,8 @@ import '../data/seed.dart';
 import '../data/templates.dart';
 import '../models/models.dart';
 import '../services/auth_service.dart';
+import '../services/push_service.dart';
+import '../services/reminder_service.dart';
 import '../services/share_service.dart';
 
 class JoinResult {
@@ -27,12 +29,23 @@ class JoinResult {
 class AppState extends ChangeNotifier {
   // Private fields cannot be named initializing formals in Dart, so the
   // usual `this._auth` form is not available here.
-  AppState({AuthService? auth, FirestoreRepository? repository})
-    // ignore: prefer_initializing_formals
+  AppState({
+    AuthService? auth,
+    FirestoreRepository? repository,
+    ReminderService? reminders,
+    PushService? push,
+    SeedData? seed,
+  })
+    // Private fields cannot be named initializing formals in Dart.
+    // ignore_for_file: prefer_initializing_formals
     : _auth = auth,
-      _repository = repository {
+      _repository = repository,
+      _reminders = reminders,
+      _push = push {
     if (repository == null) {
-      final seed = buildSeedData();
+      // Sample data when there is no Firestore: the usual demo, unless a
+      // caller hands over another set — the showcase trip, say.
+      seed ??= buildSeedData();
       _users = {for (final u in seed.users) u.uid: u};
       _groups = [...seed.groups];
       _sections = [...seed.sections];
@@ -52,7 +65,21 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  late final Map<String, AppUser> _users;
+  // Not `final`: the snapshot handler replaces this wholesale on every
+  // change. It was `late final`, so the very first snapshot threw
+  // LateInitializationError part-way through the handler — after the
+  // groups had been swapped in but before notifyListeners() ran. The
+  // list was correct and nothing was ever told to redraw, which is why
+  // groups appeared only once some other navigation forced a rebuild.
+  /// Null in tests and on the web, where there is nothing to schedule.
+  final ReminderService? _reminders;
+
+  /// Null until a Cloud Function exists to send anything.
+  final PushService? _push;
+  StreamSubscription<String>? _tokenSub;
+  StreamSubscription<String>? _expiredSub;
+
+  late Map<String, AppUser> _users;
   late List<Group> _groups;
   late List<Section> _sections;
   late List<Point> _points;
@@ -123,6 +150,12 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    await _reminders?.cancelAll();
+    await _push?.stop();
+    _tokenSub?.cancel();
+    _expiredSub?.cancel();
+    _tokenSub = null;
+    _expiredSub = null;
     await _auth?.signOut();
     _currentUser = null;
     notifyListeners();
@@ -156,6 +189,7 @@ class AppState extends ChangeNotifier {
         // The profile is written so a name change has somewhere to be
         // read from later; the screens use the copies on each group.
         unawaited(_repository!.saveProfile(user));
+        unawaited(_startPush(user.uid));
         _watchGroups();
       }
       notifyListeners();
@@ -173,13 +207,22 @@ class AppState extends ChangeNotifier {
 
   void _watchGroups() {
     _groupsSub?.cancel();
-    _groupsSub = _repository!.watchGroups(myUid).listen((snapshot) {
+    _groupsSub = _repository!.watchGroups(myUid).listen(onError: (Object e) {
+      // A throw in here used to take the subscription down silently and
+      // the screen simply stopped updating. Never again without a word.
+      debugPrint('wisp: groups stream failed: $e');
+    }, (snapshot) {
       _groups = snapshot.groups;
       _users = {...snapshot.users};
       final me = _currentUser;
-      if (me != null) _users[me.uid] = me;
+      // Only when the session actually knows a name. It used to write
+      // this unconditionally, so a launch that came up without a
+      // display name replaced the good name stored on the group with
+      // the "Someone" placeholder.
+      if (me != null && me.hasRealName) _users[me.uid] = me;
       _activities = snapshot.activities;
       notifyListeners();
+      if (me != null) unawaited(_repairMyName(snapshot, me));
     });
   }
 
@@ -200,6 +243,7 @@ class AppState extends ChangeNotifier {
     _pointsSub = _repository.watchPoints(groupId).listen((points) {
       _points = points;
       notifyListeners();
+      unawaited(_syncReminders(groupId));
     });
     _shareSub?.cancel();
     _shareSub = _repository.watchShare(groupId).listen((share) {
@@ -258,6 +302,8 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _authSub?.cancel();
+    _tokenSub?.cancel();
+    _expiredSub?.cancel();
     _stopAll();
     super.dispose();
   }
@@ -349,8 +395,43 @@ class AppState extends ChangeNotifier {
 
   // ------------------------------------------------------------------ reads
 
-  AppUser user(String uid) =>
-      _users[uid] ?? AppUser(uid: uid, name: 'Someone');
+  AppUser user(String uid) {
+    final stored = _users[uid];
+    final me = _currentUser;
+    if (me != null && uid == me.uid) {
+      // Two copies of yourself can disagree: the live session and the
+      // one denormalised onto the group when you joined. Whichever
+      // knows a name wins, in that order.
+      if (me.hasRealName) return me;
+      if (stored != null && stored.hasRealName) return stored;
+      return me;
+    }
+    return stored ?? AppUser(uid: uid, name: AppUser.unknownName);
+  }
+
+  /// Writes your real name back onto any group still holding the
+  /// placeholder, so the people you share with stop seeing "Someone".
+  /// Once per group per session, and only when there is something to
+  /// fix — the snapshot handler runs on every change.
+  Future<void> _repairMyName(GroupsSnapshot snapshot, AppUser me) async {
+    final repository = _repository;
+    if (!me.hasRealName || repository == null) return;
+    for (final group in snapshot.groups) {
+      if (!group.hasMember(me.uid)) continue;
+      if (_nameRepaired.contains(group.id)) continue;
+      final stored = snapshot.users[me.uid];
+      if (stored != null && stored.name == me.name) continue;
+      _nameRepaired.add(group.id);
+      try {
+        await repository.repairMembership(groupId: group.id, user: me);
+      } catch (_) {
+        // Cosmetic. Never let it break the stream.
+        _nameRepaired.remove(group.id);
+      }
+    }
+  }
+
+  final Set<String> _nameRepaired = {};
 
   /// "You" for yourself, the first name for everyone else.
   String displayName(String uid) => uid == myUid ? 'You' : user(uid).name;
@@ -500,7 +581,7 @@ class AppState extends ChangeNotifier {
           id: newId('s'),
           groupId: group.id,
           name: preset.name,
-          emoji: preset.emoji,
+          emoji: '',
           sortMode: preset.sortMode,
           order: order++,
         ),
@@ -633,12 +714,26 @@ class AppState extends ChangeNotifier {
   Future<JoinResult> joinWithCode(String code) async {
     final repository = _repository;
     if (repository != null) {
+      final invite = await repository.fetchInvite(code);
+      if (invite == null) return const JoinResult(JoinOutcome.notFound, null);
+
+      // The join write no longer reads the group — it cannot, as a
+      // non-member — so being in already has to be noticed here. The
+      // rules would refuse the write anyway, and refusing it is not an
+      // error worth showing somebody who is already where they want
+      // to be.
+      if (amMemberOf(invite.groupId)) {
+        return JoinResult(
+          JoinOutcome.alreadyMember,
+          groupById(invite.groupId),
+        );
+      }
+
       final outcome = await repository.joinGroup(
         code: code,
         user: _currentUser!,
       );
-      final invite = await repository.fetchInvite(code);
-      return JoinResult(outcome, groupById(invite?.groupId ?? ''));
+      return JoinResult(outcome, groupById(invite.groupId));
     }
 
     final group = groupByCode(code);
@@ -767,6 +862,7 @@ class AppState extends ChangeNotifier {
     String? link,
     DateTime? localDateTime,
     bool allDay = false,
+    String? assignedTo,
   }) async {
     final siblings = _points.where((p) => p.sectionId == section.id);
     final maxOrder = siblings.fold<double>(
@@ -784,6 +880,7 @@ class AppState extends ChangeNotifier {
         link: _clean(link),
         localDateTime: localDateTime,
         allDay: allDay,
+        assignedTo: assignedTo,
         order: maxOrder + 1,
       );
     }
@@ -797,12 +894,13 @@ class AppState extends ChangeNotifier {
       link: _clean(link),
       dateTimeUtc: localDateTime?.toUtc(),
       allDay: allDay,
+      assignedTo: assignedTo,
       order: maxOrder + 1,
       createdBy: myUid,
       createdAt: DateTime.now(),
     );
     _points = [..._points, point];
-    _log(section.groupId, 'added', point.title);
+    _log(section.groupId, 'added', point.title, section.name);
     notifyListeners();
     return point;
   }
@@ -853,6 +951,118 @@ class AppState extends ChangeNotifier {
     _comments = _comments.where((c) => c.pointId != pointId).toList();
     notifyListeners();
   }
+
+  /// Hands a point to somebody, or to nobody when [uid] is null.
+  Future<void> assignPoint(String pointId, String? uid) async {
+    final point = pointById(pointId);
+    if (point == null) return;
+
+    if (_repository != null) {
+      return _repository.assignPoint(point, uid);
+    }
+    _points = _points
+        .map((p) => p.id == pointId ? p.copyWith(assignedTo: uid) : p)
+        .toList();
+    notifyListeners();
+  }
+
+  /// Your reaction to a point. Tapping the one you already left takes
+  /// it off again, which is the only way to have no reaction.
+  Future<void> reactToPoint(String pointId, String emoji) async {
+    final point = pointById(pointId);
+    if (point == null) return;
+
+    final mine = point.reactions[myUid];
+    final next = mine == emoji ? null : emoji;
+
+    if (_repository != null) {
+      return _repository.reactToPoint(point, myUid, next);
+    }
+    final reactions = Map<String, String>.from(point.reactions);
+    if (next == null) {
+      reactions.remove(myUid);
+    } else {
+      reactions[myUid] = next;
+    }
+    _points = _points
+        .map((p) => p.id == pointId ? p.copyWith(reactions: reactions) : p)
+        .toList();
+    notifyListeners();
+  }
+
+  /// Registers this phone for push and keeps the stored token current.
+  ///
+  /// The token is listened for rather than asked for: it arrives after
+  /// registering, and again whenever it rotates, which happens on
+  /// reinstall and sometimes on its own. Storing only the first one
+  /// leaves a phone silently unreachable later.
+  Future<void> _startPush(String uid) async {
+    final push = _push;
+    final repository = _repository;
+    if (push == null || repository == null) return;
+
+    _tokenSub?.cancel();
+    _tokenSub = push.tokens.listen((token) {
+      unawaited(repository.addPushToken(uid, token).catchError((_) {}));
+    });
+    _expiredSub?.cancel();
+    _expiredSub = push.expired.listen((token) {
+      unawaited(repository.removePushToken(uid, token).catchError((_) {}));
+    });
+
+    await push.start();
+  }
+
+  /// Brings the phone's scheduled reminders in line with the points as
+  /// they now stand.
+  ///
+  /// Driven off the stream rather than off each write, so a date set on
+  /// somebody else's phone schedules a reminder on yours too — and so
+  /// an edit, a tick or a delete all land without each needing to
+  /// remember to call this.
+  Future<void> _syncReminders(String groupId) async {
+    final reminders = _reminders;
+    if (reminders == null) return;
+
+    final group = groupById(groupId);
+    if (group == null) return;
+
+    for (final point in _points.where((p) => p.groupId == groupId)) {
+      if (ReminderService.dueAt(point) == null) {
+        await reminders.cancel(point.id);
+      } else {
+        await reminders.schedule(point, groupName: group.name);
+      }
+    }
+  }
+
+  /// Asks for notification permission the first time it could matter —
+  /// when somebody actually puts a date on something.
+  Future<void> ensureRemindersAllowed() => _reminders == null
+      ? Future<void>.value()
+      : _reminders.requestPermission().then((_) {});
+
+  /// Points with a date still to come, soonest first, across every
+  /// group. What the reminders are built from.
+  List<Point> get upcoming {
+    final now = DateTime.now();
+    final soon = _points
+        .where(
+          (p) =>
+              !p.done &&
+              p.dateTimeUtc != null &&
+              p.localDateTime!.isAfter(now) &&
+              _groups.any((g) => g.id == p.groupId && g.hasMember(myUid)),
+        )
+        .toList();
+    soon.sort((a, b) => a.dateTimeUtc!.compareTo(b.dateTimeUtc!));
+    return soon;
+  }
+
+  /// Points assigned to you and not yet done, across every group.
+  List<Point> get mine => _points
+      .where((p) => !p.done && p.assignedTo == myUid)
+      .toList();
 
   Future<void> setDone(String pointId, bool done) async {
     final point = pointById(pointId);
@@ -1166,7 +1376,12 @@ class AppState extends ChangeNotifier {
     _groups = _groups.map((g) => g.id == groupId ? change(g) : g).toList();
   }
 
-  void _log(String groupId, String verb, [String? subject]) {
+  void _log(
+    String groupId,
+    String verb, [
+    String? subject,
+    String? place,
+  ]) {
     _activities = [
       ..._activities,
       Activity(
@@ -1175,6 +1390,7 @@ class AppState extends ChangeNotifier {
         actorId: myUid,
         verb: verb,
         subject: subject,
+        place: place,
         at: DateTime.now(),
       ),
     ];

@@ -73,7 +73,8 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if signedIn()
         && userId == uid()
-        && request.resource.data.keys().hasOnly(['name', 'photoUrl', 'updatedAt']);
+        && request.resource.data.keys().hasOnly(
+             ['name', 'photoUrl', 'updatedAt', 'pushTokens']);
       allow delete: if false;
     }
 
@@ -89,7 +90,8 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.ownerId == uid()
         && request.resource.data.memberIds == [uid()]
-        && request.resource.data.maxPeople >= 2
+        // One is allowed: a list that is just yours, a notebook.
+        && request.resource.data.maxPeople >= 1
         && request.resource.data.maxPeople <= 50;
 
       allow update: if
@@ -99,6 +101,16 @@ service cloud.firestore {
         // Members keep the two denormalised counters current as they add
         // and tick points. They may touch nothing else.
         || (isMemberHere() && onlyChanged(['openCount', 'lastActivity']))
+
+        // Your name and photo are copied onto every group you are in so
+        // they can be drawn without reading anybody's profile. That copy
+        // has to be repairable: a group created before the account had a
+        // display name still says "Someone" to everyone else, for good.
+        // Only your own key, and nothing else on the document.
+        || (isMemberHere()
+            && onlyChanged(['members'])
+            && request.resource.data.members.diff(resource.data.members)
+                 .affectedKeys().hasOnly([uid()]))
 
         // A member may remove themselves, and only themselves.
         || (isMemberHere()
@@ -137,11 +149,17 @@ service cloud.firestore {
           && request.resource.data.createdBy == uid()
           && request.resource.data.done == false;
 
-        // Anyone in the group may tick, reorder or edit any point, but
-        // nobody may rewrite who added it or when.
+        // Anyone in the group may tick, reorder, assign or edit any
+        // point, but nobody may rewrite who added it or when, and a
+        // reaction is yours alone — you cannot put one under somebody
+        // else's name or clear theirs.
         allow update: if isMember(groupId)
           && request.resource.data.createdBy == resource.data.createdBy
           && request.resource.data.createdAt == resource.data.createdAt
+          && (!changedKeys().hasAny(['reactions'])
+              || request.resource.data.reactions
+                   .diff(resource.data.reactions)
+                   .affectedKeys().hasOnly([uid()]))
           // A tick records the person doing the ticking.
           && (request.resource.data.done == false
               || request.resource.data.doneBy == uid()
@@ -178,7 +196,16 @@ service cloud.firestore {
       allow create: if signedIn()
         && isOwner(request.resource.data.groupId);
       allow update: if signedIn()
-        && isOwner(resource.data.groupId);
+        && (isOwner(resource.data.groupId)
+
+            // Whoever just joined bumps the count and adds their name,
+            // so the next person to open the link sees a true preview.
+            // The owner is not there to do it and cannot be waited for.
+            // Those two fields only — not the name, emoji or the cap.
+            || (isMember(resource.data.groupId)
+                && onlyChanged(['preview'])
+                && request.resource.data.preview.diff(resource.data.preview)
+                     .affectedKeys().hasOnly(['joined', 'memberNames'])));
 
       // `resource == null` matters: a new link and a group delete both
       // batch a delete of the previous invite, and a group whose invite

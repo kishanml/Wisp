@@ -98,7 +98,8 @@ void main() {
       await state.addPoint(section: section('s_packing'), title: 'Hat');
 
       final activity = state.latestActivity('g_goa')!;
-      expect(activity.describe('You'), 'You added “Hat”');
+      // And says which list it went into.
+      expect(activity.describe('You'), 'You added “Hat” to Packing list');
     });
 
     test('deleting a point takes its comments with it', () async {
